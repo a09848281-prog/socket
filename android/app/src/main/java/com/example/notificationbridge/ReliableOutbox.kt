@@ -9,7 +9,8 @@ data class OutboxRecord(
     val payloadJson: String,
     val createdAtEpochMs: Long,
     val attempts: Int = 0,
-    val nextAttemptAtEpochMs: Long = createdAtEpochMs
+    val nextAttemptAtEpochMs: Long = createdAtEpochMs,
+    val awaitingAck: Boolean = false
 )
 
 interface OutboxStore {
@@ -20,7 +21,7 @@ interface OutboxStore {
     fun failPermanently(eventId: String, reason: String)
 }
 
-/** Keeps an event until an ACK, using bounded exponential backoff for republishing. */
+/** Keeps an event until an ACK, with bounded exponential backoff after failures/timeouts. */
 class ReliableOutbox(private val store: OutboxStore, private val maxAttempts: Int = 10) {
     fun enqueue(record: OutboxRecord) = store.save(record)
 
@@ -38,14 +39,14 @@ class ReliableOutbox(private val store: OutboxStore, private val maxAttempts: In
             store.failPermanently(record.eventId, "retry_budget_exhausted:$reason")
             return
         }
-        // First retry caps at 1 second, then doubles up to 60 seconds.
         val shift = min(nextAttempt - 1, 6)
         val capMs = min(60_000L, 1_000L shl shift)
         val delayMs = Random.nextLong(0, capMs + 1)
         store.save(
             record.copy(
                 attempts = nextAttempt,
-                nextAttemptAtEpochMs = nowEpochMs + delayMs
+                nextAttemptAtEpochMs = nowEpochMs + delayMs,
+                awaitingAck = false
             )
         )
     }
