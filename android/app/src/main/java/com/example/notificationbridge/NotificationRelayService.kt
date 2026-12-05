@@ -12,7 +12,8 @@ import java.util.UUID
 
 /** Receives notifications from Android and delegates durable delivery to BridgeRuntime. */
 class NotificationRelayService : NotificationListenerService() {
-    private val commandDatabase by lazy { OutboxDatabase(applicationContext) }
+    private val commandDatabaseDelegate = lazy { OutboxDatabase(applicationContext) }
+    private val commandDatabase by commandDatabaseDelegate
 
     override fun onListenerConnected() {
         super.onListenerConnected()
@@ -32,8 +33,8 @@ class NotificationRelayService : NotificationListenerService() {
     override fun onDestroy() {
         if (instance === this) instance = null
         BridgeRuntime.stop()
-        if (this::class.java.isInitialized) {
-            // commandDatabase is lazy; close only if it has been created below.
+        if (commandDatabaseDelegate.isInitialized()) {
+            commandDatabase.close()
         }
         super.onDestroy()
     }
