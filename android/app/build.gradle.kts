@@ -23,8 +23,8 @@ android {
         applicationId = "com.example.notificationbridge"
         minSdk = 26
         targetSdk = 36
-        versionCode = 5
-        versionName = "1.5.1"
+        versionCode = 6
+        versionName = "1.6.0"
         buildConfigField("String", "GAS_API_URL", "\"$escapedGasApiUrl\"")
     }
 
