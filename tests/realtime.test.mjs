@@ -1,0 +1,109 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { RealtimeBridge } from "../pwa/realtime.js";
+
+class FakeConnection {
+  constructor(state = "connecting") {
+    this.state = state;
+    this.listeners = new Set();
+  }
+
+  on(listener) {
+    this.listeners.add(listener);
+  }
+
+  off(listener) {
+    this.listeners.delete(listener);
+  }
+
+  emit(current) {
+    this.state = current;
+    for (const listener of [...this.listeners]) listener({ current, reason: null });
+  }
+}
+
+class FakeRealtime {
+  static lastInstance = null;
+
+  constructor() {
+    this.connection = new FakeConnection("connecting");
+    this.closed = false;
+    this.push = {
+      activate: async () => {},
+      deactivate: async () => {}
+    };
+    this.channels = {
+      get: () => ({
+        subscribe: () => {},
+        publish: async () => {},
+        push: {
+          subscribeDevice: async () => {},
+          unsubscribeDevice: async () => {}
+        }
+      })
+    };
+    FakeRealtime.lastInstance = this;
+  }
+
+  close() {
+    this.closed = true;
+  }
+}
+
+function setupWindow() {
+  globalThis.window = { Ably: { Realtime: FakeRealtime } };
+}
+
+test("Ably connect resolves immediately when already connected", async () => {
+  setupWindow();
+  FakeRealtime.prototype.__unused = undefined;
+  const bridge = new RealtimeBridge({
+    endpoint: "https://example.invalid/exec",
+    deviceId: "test-device",
+    credential: "test-credential"
+  });
+  const original = FakeRealtime;
+  class ConnectedRealtime extends original {
+    constructor() {
+      super();
+      this.connection.state = "connected";
+    }
+  }
+  window.Ably.Realtime = ConnectedRealtime;
+  assert.equal(await bridge.connect("bridge.test", 10), true);
+  assert.equal(ConnectedRealtime.lastInstance.closed, false);
+  bridge.close();
+});
+
+test("local connect wait timeout does not close the Ably client", async () => {
+  setupWindow();
+  const bridge = new RealtimeBridge({
+    endpoint: "https://example.invalid/exec",
+    deviceId: "test-device",
+    credential: "test-credential"
+  });
+  const states = [];
+  bridge.onState = (state) => states.push(state);
+
+  const connected = await bridge.connect("bridge.test", 10);
+
+  assert.equal(connected, false);
+  assert.equal(FakeRealtime.lastInstance.closed, false);
+  assert.ok(states.some((state) => state.current === "connecting_timeout"));
+  bridge.close();
+});
+
+test("Ably automatic reconnect can complete after an initially disconnected state", async () => {
+  setupWindow();
+  const bridge = new RealtimeBridge({
+    endpoint: "https://example.invalid/exec",
+    deviceId: "test-device",
+    credential: "test-credential"
+  });
+  const attempt = bridge.connect("bridge.test", 100);
+  setTimeout(() => FakeRealtime.lastInstance.connection.emit("connected"), 5);
+
+  assert.equal(await attempt, true);
+  assert.equal(FakeRealtime.lastInstance.closed, false);
+  bridge.close();
+});
