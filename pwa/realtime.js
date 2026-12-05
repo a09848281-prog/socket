@@ -1,9 +1,10 @@
 export class RealtimeBridge {
-  constructor({ endpoint, deviceId, credential, onEvent, onState }) {
+  constructor({ endpoint, deviceId, credential, onEvent, onReplyResult, onState }) {
     this.endpoint = endpoint;
     this.deviceId = deviceId;
     this.credential = credential;
     this.onEvent = onEvent;
+    this.onReplyResult = onReplyResult;
     this.onState = onState;
   }
 
@@ -31,16 +32,14 @@ export class RealtimeBridge {
 
   async connect(namespace) {
     if (!window.Ably?.Realtime) throw new Error("Ably SDKが読み込めません");
-    this.namespace = namespace;
     this.client = new window.Ably.Realtime({
-      clientId: this.deviceId,
       authCallback: async (_params, callback) => {
         try {
-          const tokenDetails = await this.token();
+          const details = await this.token();
           callback(null, {
-            token: tokenDetails.token,
-            expires: tokenDetails.expires,
-            capability: tokenDetails.capability,
+            token: details.token,
+            expires: details.expires,
+            capability: details.capability,
             clientId: this.deviceId
           });
         } catch (error) {
@@ -58,6 +57,11 @@ export class RealtimeBridge {
       Promise.resolve(this.onEvent?.(message.data)).catch((error) => {
         this.onState?.("保存エラー: " + error.message);
       });
+    });
+    this.acks.subscribe((message) => {
+      if (message.name === "reply.result") {
+        this.onReplyResult?.(message.data);
+      }
     });
   }
 
