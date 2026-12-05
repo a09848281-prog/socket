@@ -8,7 +8,7 @@
 |---|---|---|
 | PWA IndexedDB | keyPath 付き object store に key を2重指定して DataError になる | keyPath の有無で put の引数を切替 |
 | PWA ペアリング | PWAからpairing.requestを送る画面がない | pairing ID・8桁コード入力、状態確認、承認待ちUIを追加 |
-| PWA資格情報 | browser storage に資格情報が平文保存される | パスワード由来 AES-GCM で暗号化 |
+| PWA資格情報 | browser storage に資格情報が平文保存される | パスワード由来 AES-GCM で暗号化し、旧版の平文資格情報を初回ロック解除時に暗号化形式へ移行 |
 | PWA ID生成 | URL-safe ID の正規表現が読みづらく、エスケープ誤りが起きやすい | replaceAll による Base64URL 変換 |
 | Android 起動 | Launcher Activity がない | MainActivity と Launcher intent filter を追加 |
 | 通知リスナー | Manifest の exported 設定がシステムバインドに適さない | NotificationListenerService を protected bind permission 付きで宣言 |
