@@ -13,6 +13,7 @@ import {
 let key = null;
 let credential = null;
 let bridge = null;
+let activeNamespace = null;
 let pairingTimer = null;
 let securityMode = null;
 let sessionGeneration = 0;
@@ -400,7 +401,7 @@ async function updatePushSettingsUI() {
 }
 
 async function enableWebPush() {
-  const namespace = await get("meta", "namespace");
+  const namespace = activeNamespace;
   if (!namespace) throw new Error("先にAndroidとペアリングしてください");
   if (!("Notification" in window) || !("serviceWorker" in navigator) || !("PushManager" in window)) {
     throw new Error("このブラウザーはWeb Pushに対応していません");
@@ -413,10 +414,12 @@ async function enableWebPush() {
     throw new Error("iPadの共有メニューから「ホーム画面に追加」し、そのアイコンから開いてください");
   }
   if (!window.AblyPushPlugin) throw new Error("Ably Push SDKを読み込めません。ページを再読み込みしてください");
-  if (!bridge) await reconnectBridge();
   const target = bridge;
-  if (!target) throw new Error("Ably接続がまだありません。接続状態を確認してください");
-  await target.activatePush();
+  if (!target) throw new Error("Ably接続がありません。先に再接続ボタンを押してください");
+  // Do not await IndexedDB, GAS, or reconnect before activation: iPadOS
+  // requires Notification permission to be requested directly from this tap.
+  const activation = target.activatePush();
+  await activation;
   await put("meta", "pushEnabled", true);
   await updatePushSettingsUI();
 }
@@ -446,6 +449,7 @@ async function checkPairing(deviceId, pairingId) {
   if (result.status === "approved" && result.namespace) {
     stopPairingPolling();
     await put("meta", "namespace", result.namespace);
+    activeNamespace = result.namespace;
     if (generation !== sessionGeneration || key !== activeKey) return "inactive";
     await put("meta", "pairingId", pairingId);
     if (generation !== sessionGeneration || key !== activeKey) return "inactive";
@@ -542,6 +546,7 @@ async function openApplication() {
     if (generation !== sessionGeneration || key !== activeKey) return;
 
     const namespace = await get("meta", "namespace");
+    activeNamespace = namespace || null;
     const pairingId = await get("meta", "pairingId");
     if (generation !== sessionGeneration || key !== activeKey) return;
 
@@ -944,6 +949,7 @@ async function resetLocalData() {
     await stopQrScanner();
     bridge?.close();
     bridge = null;
+    activeNamespace = null;
     key = null;
     credential = null;
     await clearAll();
@@ -963,6 +969,7 @@ async function lockApplication() {
   stopPairingPolling();
   bridge?.close();
   bridge = null;
+  activeNamespace = null;
   key = null;
   credential = null;
   query("#password").value = "";
