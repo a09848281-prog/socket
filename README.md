@@ -14,7 +14,7 @@ This repository is intentionally structured around durable delivery:
 - least-privilege, short-lived Ably tokens issued by GAS
 - no secrets committed to the repository
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/RELIABILITY.md](docs/RELIABILITY.md).
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/RELIABILITY.md](docs/RELIABILITY.md), and [the GAS/Ably setup runbook](docs/SETUP_GAS_ABLY.md).
 
 ## Layout
 
