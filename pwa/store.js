@@ -66,7 +66,7 @@ export async function hasEvent(id) {
 
 // Re-encrypt all protected records and change the protection metadata in one
 // IndexedDB transaction, so a failed transaction cannot leave mixed keys.
-export async function replaceProtectedData({ credential, events, mode, salt, localKey }) {
+export async function replaceProtectedData({ credential, events, mode, salt, localKey, keyCheck }) {
   const database = await db();
   return new Promise((resolve, reject) => {
     const transaction = database.transaction(["meta", "events"], "readwrite");
@@ -77,6 +77,7 @@ export async function replaceProtectedData({ credential, events, mode, salt, loc
     else meta.delete("credential");
 
     meta.put(mode, "securityMode");
+    if (keyCheck) meta.put(keyCheck, "keyCheck");
     if (salt) meta.put(salt, "salt");
     else meta.delete("salt");
     if (localKey) meta.put(localKey, "localKey");
