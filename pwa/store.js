@@ -1,6 +1,65 @@
-const NAME="bridge",VERSION=2;
-export function db(){return new Promise((ok,no)=>{const r=indexedDB.open(NAME,VERSION);r.onupgradeneeded=()=>{const d=r.result;if(!d.objectStoreNames.contains("events"))d.createObjectStore("events",{keyPath:"eventId"});if(!d.objectStoreNames.contains("meta"))d.createObjectStore("meta");};r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error);});}
-export async function put(store,key,value){const d=await db();return new Promise((ok,no)=>{const t=d.transaction(store,"readwrite");t.objectStore(store).put(value,key);t.oncomplete=ok;t.onerror=()=>no(t.error);});}
-export async function get(store,key){const d=await db();return new Promise((ok,no)=>{const r=d.transaction(store).objectStore(store).get(key);r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error);});}
-export async function list(){const d=await db();return new Promise((ok,no)=>{const r=d.transaction("events").objectStore("events").getAll();r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error);});}
-export async function hasEvent(id){return Boolean(await get("events",id));}
+const NAME = "bridge";
+const VERSION = 2;
+
+export function db() {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(NAME, VERSION);
+    request.onupgradeneeded = () => {
+      const database = request.result;
+      if (!database.objectStoreNames.contains("events")) {
+        database.createObjectStore("events", { keyPath: "eventId" });
+      }
+      if (!database.objectStoreNames.contains("meta")) {
+        database.createObjectStore("meta");
+      }
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error || new Error("indexeddb_open_failed"));
+  });
+}
+
+export async function put(store, key, value) {
+  const database = await db();
+  return new Promise((resolve, reject) => {
+    const transaction = database.transaction(store, "readwrite");
+    const objectStore = transaction.objectStore(store);
+    // "events" has keyPath=eventId. Supplying a second key causes DataError.
+    if (objectStore.keyPath) objectStore.put(value);
+    else objectStore.put(value, key);
+    transaction.oncomplete = () => resolve();
+    transaction.onerror = () => reject(transaction.error || new Error("indexeddb_write_failed"));
+    transaction.onabort = () => reject(transaction.error || new Error("indexeddb_write_aborted"));
+  });
+}
+
+export async function get(store, key) {
+  const database = await db();
+  return new Promise((resolve, reject) => {
+    const request = database.transaction(store).objectStore(store).get(key);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error || new Error("indexeddb_read_failed"));
+  });
+}
+
+export async function remove(store, key) {
+  const database = await db();
+  return new Promise((resolve, reject) => {
+    const transaction = database.transaction(store, "readwrite");
+    transaction.objectStore(store).delete(key);
+    transaction.oncomplete = () => resolve();
+    transaction.onerror = () => reject(transaction.error || new Error("indexeddb_delete_failed"));
+  });
+}
+
+export async function list() {
+  const database = await db();
+  return new Promise((resolve, reject) => {
+    const request = database.transaction("events").objectStore("events").getAll();
+    request.onsuccess = () => resolve(request.result || []);
+    request.onerror = () => reject(request.error || new Error("indexeddb_list_failed"));
+  });
+}
+
+export async function hasEvent(id) {
+  return Boolean(await get("events", id));
+}
