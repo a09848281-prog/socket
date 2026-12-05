@@ -274,9 +274,10 @@ object BridgeRuntime {
 
                     val payload = JSONObject(secureStore.decrypt(record.payloadJson))
                     val message = Message(record.type, payload)
-                    // A push is a wake-up/alert, not the durable ACK channel.
-                    // Retrying an unacknowledged event must not keep alerting the OS.
-                    if (record.type == "notification.created" && record.attempts == 0) {
+                    // Add the OS push until an initial publish succeeds. The pushAttempted
+                    // flag is persisted only after publish returns successfully; outbox
+                    // retries caused by a transient publish failure still carry Push.
+                    if (record.type == "notification.created" && !record.pushAttempted) {
                         val appName = payload.optString("appName", "通知")
                         val rawTitle = payload.optString("title")
                         val pushTitle = (if (rawTitle.isBlank()) appName else "$appName: $rawTitle").take(120)
@@ -298,6 +299,9 @@ object BridgeRuntime {
                         message.extras = MessageExtras(extras)
                     }
                     channel.publish(message)
+                    if (record.type == "notification.created" && !record.pushAttempted) {
+                        store.markPushAttempted(record.eventId)
+                    }
                     // Keep the encrypted original until the PWA confirms it saved the event.
                     store.defer(record.eventId, now + ACK_TIMEOUT_MS)
                 } catch (error: Exception) {
