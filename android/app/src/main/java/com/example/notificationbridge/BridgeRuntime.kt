@@ -140,29 +140,37 @@ object BridgeRuntime {
     }
 
     private fun flushOutbox() {
-        val channel = notificationChannel ?: return
-        val store = database ?: return
-        val retry = reliableOutbox ?: return
-        val secureStore = activeService?.applicationContext?.let(::SecureStore) ?: return
-        val now = System.currentTimeMillis()
+        try {
+            val channel = notificationChannel ?: return
+            val store = database ?: return
+            val retry = reliableOutbox ?: return
+            val secureStore = activeService?.applicationContext?.let(::SecureStore) ?: return
+            val now = System.currentTimeMillis()
 
-        store.due(now).forEach { record ->
-            if (record.awaitingAck) {
-                retry.onAcknowledgementTimeout(record, now)
-                return@forEach
+            store.due(now).forEach { record ->
+                try {
+                    if (record.awaitingAck) {
+                        retry.onAcknowledgementTimeout(record, now)
+                        return@forEach
+                    }
+                    if (record.attempts >= MAX_ATTEMPTS) {
+                        store.failPermanently(record.eventId, "retry_budget_exhausted")
+                        return@forEach
+                    }
+
+                    val payload = JSONObject(secureStore.decrypt(record.payloadJson))
+                    channel.publish(record.type, payload)
+                    // Keep the encrypted original until the PWA confirms it saved the event.
+                    store.defer(record.eventId, now + ACK_TIMEOUT_MS)
+                } catch (_: Exception) {
+                    // A damaged record is bounded by the same retry budget. The
+                    // outer guard below keeps the scheduled ticker alive if SQLite fails.
+                    retry.onPublishFailure(record, now)
+                }
             }
-            if (record.attempts >= MAX_ATTEMPTS) {
-                store.failPermanently(record.eventId, "retry_budget_exhausted")
-                return@forEach
-            }
-            try {
-                val payload = JSONObject(secureStore.decrypt(record.payloadJson))
-                channel.publish(record.type, payload)
-                // Keep the encrypted original until the PWA confirms it saved the event.
-                store.defer(record.eventId, now + ACK_TIMEOUT_MS)
-            } catch (_: Exception) {
-                retry.onPublishFailure(record, now)
-            }
+        } catch (_: Exception) {
+            // ScheduledExecutor cancels a periodic task after an uncaught exception.
+            // Keep the retry ticker alive; the next tick can recover after a transient DB error.
         }
     }
 
