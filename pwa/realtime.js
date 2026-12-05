@@ -144,8 +144,13 @@ export class RealtimeBridge {
       throw new Error("ABLY_PUSH_PLUGIN_NOT_READY");
     }
     if (!window.AblyPushPlugin) throw new Error("ABLY_PUSH_PLUGIN_NOT_LOADED");
-    await this.waitUntilConnected();
-    await this.client.push.activate();
+    if (String(this.client.connection.state).toLowerCase() !== "connected") {
+      throw new Error("ABLY_NOT_CONNECTED: 先にPWAの再接続を完了してください");
+    }
+    // Invoke activate immediately in the click handler's call stack so
+    // iPadOS Safari retains the transient user activation for permission UI.
+    const activation = this.client.push.activate();
+    await activation;
     await this.notifications.push.subscribeDevice();
   }
 
