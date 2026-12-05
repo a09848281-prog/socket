@@ -49,7 +49,7 @@ export class RealtimeBridge {
     });
   }
 
-  async connect(namespace) {
+  async connect(namespace, timeoutMs = 45000) {
     if (!window.Ably?.Realtime) throw new Error("ABLY_SDK_NOT_LOADED");
     if (!this.client) {
       const options = {
@@ -98,7 +98,7 @@ export class RealtimeBridge {
 
     // Ably reconnects automatically from disconnected/suspended states.
     // A local timeout must not close the client and destroy that recovery path.
-    return this.waitUntilConnected(45000);
+    return this.waitUntilConnected(timeoutMs);
   }
 
   async waitUntilConnected(timeoutMs = 45000) {
