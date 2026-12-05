@@ -11,11 +11,29 @@
 <body>
   <main>
     <h1>Notification Bridge</h1>
-    <p id="state" aria-live="polite">ロック中</p>
+    <p id="state" aria-live="polite">初期化中</p>
 
-    <section id="unlock">
+    <section id="setup">
+      <h2>初回セキュリティ設定</h2>
+      <p>通知内容を保護するパスワードを設定できます。パスワードなしでも利用できます。後から設定・変更・解除できます。</p>
+      <label for="initialSecurityMode">保護方法</label>
+      <select id="initialSecurityMode">
+        <option value="password">パスワードを設定する</option>
+        <option value="none">パスワードを使わない</option>
+      </select>
+      <div id="initialPasswordFields">
+        <label for="initialPassword">パスワード（8文字以上）</label>
+        <input id="initialPassword" type="password" minlength="8" autocomplete="new-password" placeholder="新しいパスワード">
+        <label for="initialPasswordConfirm">パスワード（確認）</label>
+        <input id="initialPasswordConfirm" type="password" minlength="8" autocomplete="new-password" placeholder="もう一度入力">
+      </div>
+      <button id="setupButton" type="button">設定して開始</button>
+    </section>
+
+    <section id="unlock" class="hidden">
+      <h2>ロック解除</h2>
       <label for="password">アプリ内データ保護パスワード</label>
-      <input id="password" type="password" minlength="8" autocomplete="current-password" placeholder="8文字以上">
+      <input id="password" type="password" autocomplete="current-password" placeholder="設定したパスワード">
       <button id="unlockButton" type="button">ロック解除</button>
     </section>
 
@@ -23,15 +41,38 @@
       <div class="toolbar">
         <button id="lockButton" type="button">ロック</button>
       </div>
+
+      <section id="securitySettings" class="hidden">
+        <h2>パスワード設定</h2>
+        <p id="securityDescription"></p>
+        <label for="newPassword">新しいパスワード（8文字以上）</label>
+        <input id="newPassword" type="password" minlength="8" autocomplete="new-password" placeholder="新しいパスワード">
+        <label for="newPasswordConfirm">新しいパスワード（確認）</label>
+        <input id="newPasswordConfirm" type="password" minlength="8" autocomplete="new-password" placeholder="もう一度入力">
+        <button id="savePasswordButton" type="button">パスワードを設定・変更</button>
+        <button id="disablePasswordButton" class="secondary" type="button">パスワードを使わない</button>
+      </section>
+
       <section id="pairing">
         <h2>Androidとペアリング</h2>
-        <p>Androidアプリに表示されたペアリングIDと8桁コードを入力してください。</p>
-        <label for="pairingId">ペアリングID</label>
-        <input id="pairingId" autocomplete="off" placeholder="Androidに表示されたID">
-        <label for="pairingCode">8桁コード</label>
-        <input id="pairingCode" inputmode="numeric" maxlength="8" autocomplete="one-time-code" placeholder="12345678">
-        <button id="pairButton" type="button">ペアリング要求を送る</button>
+        <p>Androidアプリに表示されたQRコードをカメラで読み取ってください。カメラを使わない場合は、短いIDと8桁コードを手入力できます。</p>
+        <button id="scanButton" type="button">QRコードをカメラで読み取る</button>
+        <div id="qrScanner" class="hidden">
+          <video id="qrVideo" autoplay muted playsinline></video>
+          <canvas id="qrCanvas" class="hidden"></canvas>
+          <p id="qrStatus" aria-live="polite">カメラを準備しています</p>
+          <button id="stopQrButton" class="secondary" type="button">カメラを停止</button>
+        </div>
+        <details>
+          <summary>手入力でペアリングする</summary>
+          <label for="pairingId">ペアリングID</label>
+          <input id="pairingId" maxlength="128" autocomplete="off" placeholder="Androidに表示された短いID">
+          <label for="pairingCode">8桁コード</label>
+          <input id="pairingCode" inputmode="numeric" maxlength="8" autocomplete="one-time-code" placeholder="12345678">
+          <button id="pairButton" type="button">ペアリング要求を送る</button>
+        </details>
       </section>
+
       <p id="deviceIdentity" class="device-identity"></p>
       <p id="pairingState" aria-live="polite"></p>
       <h2>受信した通知 <span id="count">0 件</span></h2>
@@ -39,6 +80,7 @@
     </section>
   </main>
   <script src="https://cdn.ably.com/lib/ably.min-2.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
   <script src="./config.js"></script>
   <script type="module" src="./app.js"></script>
 </body>
