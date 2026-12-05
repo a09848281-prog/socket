@@ -1,6 +1,7 @@
 import { deriveKey, deriveLocalKey, seal, open, randomId, sha256 } from "./crypto.js";
 import {
-  put, get, list, remove, hasEvent, replaceProtectedData, clearAll
+  put, get, list, listStore, remove, hasEvent, rememberEvent,
+  getTombstone, putTombstone, replaceProtectedData, clearAll
 } from "./store.js";
 import { RealtimeBridge } from "./realtime.js";
 
@@ -13,6 +14,9 @@ let securityMode = null;
 let sessionGeneration = 0;
 let qrStream = null;
 let qrFrame = null;
+let qrProcessing = false;
+let receiveChain = Promise.resolve();
+const pendingReplyIds = new Set();
 
 const query = (selector) => document.querySelector(selector);
 const state = query("#state");
@@ -64,12 +68,24 @@ async function loadOrCreateIdentity() {
   return deviceId;
 }
 
-async function render() {
-  if (!key) return;
+async function render(sessionKey = key, generation = sessionGeneration) {
+  if (!sessionKey || sessionKey !== key || generation !== sessionGeneration) return;
   const items = (await list()).sort((a, b) => b.at - a.at);
-  query("#count").textContent = items.length + " 件";
-  const nodes = await Promise.all(items.map(async (entry) => {
-    const data = await open(key, entry.encrypted);
+  if (sessionKey !== key || generation !== sessionGeneration) return;
+
+  const nodes = [];
+  let unreadable = 0;
+  for (const entry of items) {
+    if (sessionKey !== key || generation !== sessionGeneration) return;
+    let data;
+    try {
+      data = await open(sessionKey, entry.encrypted);
+    } catch {
+      unreadable += 1;
+      continue;
+    }
+    if (sessionKey !== key || generation !== sessionGeneration) return;
+
     const article = document.createElement("article");
     const heading = document.createElement("strong");
     heading.textContent = (data.appName || data.packageName || "通知") + " — " + (data.title || "(タイトルなし)");
@@ -80,6 +96,7 @@ async function render() {
     if (data.hasReplyAction && data.notificationKey && bridge) {
       const replyInput = document.createElement("input");
       replyInput.type = "text";
+      replyInput.maxLength = 4000;
       replyInput.placeholder = "返信内容";
       const send = document.createElement("button");
       send.type = "button";
@@ -87,14 +104,25 @@ async function render() {
       send.addEventListener("click", async () => {
         const text = replyInput.value.trim();
         if (!text) return;
+        if (text.length > 4000) {
+          pairingState.textContent = "返信は4000文字以内にしてください";
+          return;
+        }
+        const targetBridge = bridge;
+        if (!targetBridge) {
+          pairingState.textContent = "Androidとの接続がありません";
+          return;
+        }
+        const commandId = randomId();
         send.disabled = true;
         try {
-          await bridge.reply({
-            commandId: randomId(),
+          await targetBridge.reply({
+            commandId,
             notificationKey: data.notificationKey,
             replyText: text,
             expiresAt: Date.now() + 10 * 60 * 1000
           });
+          pendingReplyIds.add(commandId);
           replyInput.value = "";
           pairingState.textContent = "返信要求を送信しました。Android側の結果を待っています";
         } catch (error) {
@@ -105,9 +133,15 @@ async function render() {
       });
       article.append(replyInput, send);
     }
-    return article;
-  }));
+    nodes.push(article);
+  }
+
+  if (sessionKey !== key || generation !== sessionGeneration) return;
   query("#events").replaceChildren(...nodes);
+  query("#count").textContent = nodes.length + " 件";
+  if (unreadable > 0) {
+    state.textContent = "一部の通知を復号できませんでした。パスワード設定や保存データを確認してください。";
+  }
 }
 
 async function acknowledge(eventId) {
@@ -119,59 +153,144 @@ async function acknowledge(eventId) {
 }
 
 async function receive(event) {
-  if (!key || !event?.eventId) return;
+  const generation = sessionGeneration;
+  const sessionKey = key;
+  receiveChain = receiveChain
+    .then(() => receiveSerial(event, sessionKey, generation))
+    .catch((error) => {
+      if (sessionKey && key === sessionKey && generation === sessionGeneration) {
+        state.textContent = "通知の保存に失敗しました: " + error.message;
+      }
+    });
+  return receiveChain;
+}
+
+async function receiveSerial(event, sessionKey, generation) {
+  const currentSession = () => Boolean(sessionKey) && key === sessionKey && generation === sessionGeneration;
+  if (!currentSession() || !event?.eventId) return;
+
   if (await hasEvent(event.eventId)) {
-    await acknowledge(event.eventId);
+    if (currentSession()) await acknowledge(event.eventId);
     return;
   }
+  if (!currentSession()) return;
 
   const stored = await list();
-  if (event.type === "notification.removed") {
-    for (const entry of stored) {
-      const oldEvent = await open(key, entry.encrypted);
-      if (oldEvent.notificationKey === event.notificationKey) {
-        await remove("events", entry.eventId);
+  if (!currentSession()) return;
+
+  const notificationKey = String(event.notificationKey || "");
+  const revision = Number(event.revision ?? event.createdAt ?? Date.now());
+  let sameNotification = [];
+  let newestRevision = 0;
+
+  for (const entry of stored) {
+    if (!currentSession()) return;
+    let previous;
+    try {
+      previous = await open(sessionKey, entry.encrypted);
+    } catch {
+      continue;
+    }
+    if (!currentSession()) return;
+    if (notificationKey && previous.notificationKey === notificationKey) {
+      sameNotification.push(entry);
+      newestRevision = Math.max(newestRevision, Number(previous.revision ?? previous.createdAt ?? entry.at) || 0);
+    }
+  }
+
+  let tombstoneId = null;
+  let tombstone = null;
+  if (notificationKey) {
+    tombstoneId = await sha256("notification-tombstone:" + notificationKey);
+    if (!currentSession()) return;
+    const savedTombstone = await getTombstone(tombstoneId);
+    if (!currentSession()) return;
+    if (savedTombstone?.encrypted) {
+      try {
+        tombstone = await open(sessionKey, savedTombstone.encrypted);
+      } catch {
+        tombstone = null;
       }
     }
-  } else if (event.type === "notification.created") {
-    // A repeated Android notification update replaces the previous visible version.
-    for (const entry of stored) {
-      const oldEvent = await open(key, entry.encrypted);
-      if (oldEvent.notificationKey === event.notificationKey) {
-        await remove("events", entry.eventId);
-      }
+  }
+
+  const tombstoneRevision = Number(tombstone?.revision || 0);
+  newestRevision = Math.max(newestRevision, tombstoneRevision);
+
+  if (event.type === "notification.created") {
+    if (revision <= newestRevision) {
+      await rememberEvent(event.eventId);
+      if (currentSession()) await acknowledge(event.eventId);
+      return;
     }
+
+    for (const entry of sameNotification) {
+      if (!currentSession()) return;
+      await remove("events", entry.eventId);
+    }
+    if (!currentSession()) return;
+    if (tombstoneId) await remove("tombstones", tombstoneId);
     await put("events", event.eventId, {
       eventId: event.eventId,
       at: Date.now(),
-      encrypted: await seal(key, event)
+      encrypted: await seal(sessionKey, event)
     });
+  } else if (event.type === "notification.removed" && notificationKey) {
+    if (revision < newestRevision) {
+      await rememberEvent(event.eventId);
+      if (currentSession()) await acknowledge(event.eventId);
+      return;
+    }
+
+    for (const entry of sameNotification) {
+      if (!currentSession()) return;
+      await remove("events", entry.eventId);
+    }
+    if (!currentSession()) return;
+    const encryptedTombstone = await seal(sessionKey, {
+      notificationKey,
+      revision,
+      removedAt: Date.now()
+    });
+    await putTombstone(tombstoneId, encryptedTombstone);
   } else {
     await put("events", event.eventId, {
       eventId: event.eventId,
       at: Date.now(),
-      encrypted: await seal(key, event)
+      encrypted: await seal(sessionKey, event)
     });
   }
 
-  await render();
-  await acknowledge(event.eventId);
+  if (!currentSession()) return;
+  await rememberEvent(event.eventId);
+  if (!currentSession()) return;
+  await render(sessionKey, generation);
+  if (currentSession()) await acknowledge(event.eventId);
 }
 
 async function connect(namespace, deviceId) {
   bridge?.close();
-  bridge = new RealtimeBridge({
+  const nextBridge = new RealtimeBridge({
     endpoint: window.APP_CONFIG.gasApiUrl,
     deviceId,
     credential,
     onEvent: receive,
     onReplyResult: (result) => {
+      if (!pendingReplyIds.has(result.commandId)) return;
+      pendingReplyIds.delete(result.commandId);
       pairingState.textContent = "Android返信結果: " + (result.status || "不明");
     },
     onState: (value) => { state.textContent = "接続: " + value; }
   });
-  await bridge.connect(namespace);
-  await render();
+  bridge = nextBridge;
+  try {
+    await nextBridge.connect(namespace);
+    await render();
+  } catch (error) {
+    nextBridge.close();
+    if (bridge === nextBridge) bridge = null;
+    throw error;
+  }
 }
 
 async function checkPairing(deviceId, pairingId) {
@@ -233,9 +352,17 @@ async function openApplication() {
   const pairingId = await get("meta", "pairingId");
   if (namespace) {
     query("#pairing").classList.add("hidden");
-    await connect(namespace, deviceId);
+    try {
+      await connect(namespace, deviceId);
+    } catch (error) {
+      state.textContent = "ロックは解除されましたが、サーバー接続に失敗しました: " + error.message;
+    }
   } else if (pairingId) {
-    await checkPairing(deviceId, pairingId);
+    try {
+      await checkPairing(deviceId, pairingId);
+    } catch (error) {
+      pairingState.textContent = "接続確認エラー: " + error.message;
+    }
     if (!pairingTimer) startPairingPolling(deviceId, pairingId);
   }
 
@@ -275,34 +402,42 @@ async function setupProtection() {
 }
 
 async function unlockApplication() {
+  let candidateKey;
   try {
     const salt = await get("meta", "salt");
-    if (!salt) throw new Error("暗号化設定が見つかりません。ブラウザーデータを消去していないか確認してください");
-    key = await deriveKey(query("#password").value, new Uint8Array(salt));
+    if (!salt) throw new Error("暗号化設定が見つかりません");
+    candidateKey = await deriveKey(query("#password").value, new Uint8Array(salt));
 
-    // Verify the key before exposing or migrating any notification data.
     const keyCheck = await get("meta", "keyCheck");
     if (keyCheck) {
-      const check = await open(key, keyCheck);
+      const check = await open(candidateKey, keyCheck);
       if (check.marker !== "notification-bridge-key-check-v1") throw new Error("password_verification_failed");
     } else {
+      // Compatibility path for older installs without a key verifier.
       const storedCredential = await get("meta", "credential");
       if (storedCredential && typeof storedCredential !== "string") {
-        await open(key, storedCredential);
+        await open(candidateKey, storedCredential);
       } else {
-        // Older installs stored a plaintext credential; use an encrypted event
-        // as the verifier before rewriting that credential under this key.
         const entries = await list();
-        if (entries.length) await open(key, entries[0].encrypted);
+        if (entries.length) await open(candidateKey, entries[0].encrypted);
       }
-      await put("meta", "keyCheck", await seal(key, { marker: "notification-bridge-key-check-v1" }));
+      await put("meta", "keyCheck", await seal(candidateKey, { marker: "notification-bridge-key-check-v1" }));
     }
-    securityMode = "password";
-    await openApplication();
-  } catch (error) {
+  } catch {
     key = null;
     credential = null;
+    bridge?.close();
+    bridge = null;
     state.textContent = "ロック解除に失敗しました。パスワードを確認してください。";
+    return;
+  }
+
+  key = candidateKey;
+  securityMode = "password";
+  try {
+    await openApplication();
+  } catch (error) {
+    state.textContent = "パスワードは確認できましたが、端末データの読み込みに失敗しました: " + error.message;
   }
 }
 
@@ -317,6 +452,12 @@ async function changeProtection(newPassword) {
 
   try {
     const entries = await list();
+    const storedTombstones = await listStore("tombstones");
+    const plainTombstones = await Promise.all(storedTombstones.map(async (entry) => ({
+      tombstoneId: entry.tombstoneId,
+      at: entry.at,
+      value: await open(key, entry.encrypted)
+    })));
     const plainEvents = await Promise.all(entries.map(async (entry) => ({
       eventId: entry.eventId,
       at: entry.at,
@@ -343,6 +484,11 @@ async function changeProtection(newPassword) {
     }
 
     const encryptedCredential = await seal(nextKey, { value: plainCredential });
+    const encryptedTombstones = await Promise.all(plainTombstones.map(async (entry) => ({
+      tombstoneId: entry.tombstoneId,
+      at: entry.at,
+      encrypted: await seal(nextKey, entry.value)
+    })));
     const encryptedEvents = await Promise.all(plainEvents.map(async (entry) => ({
       eventId: entry.eventId,
       at: entry.at,
@@ -353,6 +499,7 @@ async function changeProtection(newPassword) {
     await replaceProtectedData({
       credential: encryptedCredential,
       events: encryptedEvents,
+      tombstones: encryptedTombstones,
       mode: nextMode,
       salt,
       localKey,
@@ -409,28 +556,41 @@ async function disablePassword() {
   }
 }
 
-async function requestPairing() {
+async function requestPairing(pairingIdValue = null, codeValue = null) {
+  const generation = sessionGeneration;
+  const activeCredential = credential;
   try {
-    const generation = sessionGeneration;
     const deviceId = await get("meta", "deviceId");
-    const pairingId = query("#pairingId").value.trim();
-    const code = query("#pairingCode").value.trim();
+    const pairingId = pairingIdValue || query("#pairingId").value.trim();
+    const code = codeValue || query("#pairingCode").value.trim();
     if (!/^[A-Za-z0-9_-]{8,128}$/.test(pairingId) || !/^\d{8}$/.test(code)) {
       throw new Error("QRコードを読み込むか、ペアリングIDと8桁コードを正しく入力してください");
     }
+
+    // Save the ID before the network request. If the page is locked while GAS
+    // processes the request, the next unlock can still poll this pairing.
+    await put("meta", "pairingId", pairingId);
+    if (generation !== sessionGeneration || !key) return false;
+
     await gasRequest({
       action: "pairing.request",
       pairingId,
       code,
       pwaDeviceId: deviceId,
-      pwaCredentialHash: await sha256(credential)
+      pwaCredentialHash: await sha256(activeCredential)
     });
-    if (generation !== sessionGeneration || !key) return;
-    await put("meta", "pairingId", pairingId);
+    if (generation !== sessionGeneration || !key) return false;
+
+    query("#pairingId").value = pairingId;
+    query("#pairingCode").value = "";
     pairingState.textContent = "Android側の承認を待っています";
     startPairingPolling(deviceId, pairingId);
+    return true;
   } catch (error) {
-    pairingState.textContent = "ペアリング失敗: " + error.message;
+    if (generation === sessionGeneration && key) {
+      pairingState.textContent = "ペアリング失敗: " + error.message;
+    }
+    return false;
   }
 }
 
@@ -462,11 +622,16 @@ async function useQrPayload(rawValue) {
     throw new Error("Notification BridgeのペアリングQRコードではありません");
   }
 
-  await stopQrScanner();
   query("#pairingId").value = payload.pairingId;
   query("#pairingCode").value = payload.code;
   query("#qrStatus").textContent = "QRコードを読み取りました。ペアリング要求を送信します";
-  await requestPairing();
+  const submitted = await requestPairing(payload.pairingId, payload.code);
+  if (submitted) {
+    await stopQrScanner();
+    query("#qrStatus").textContent = "QRコードの読み取りとペアリング要求が完了しました。Android側で承認してください";
+  } else {
+    query("#qrStatus").textContent = "ペアリング要求に失敗しました。QRコードを確認して再試行してください";
+  }
 }
 
 async function startQrScanner() {
@@ -489,6 +654,7 @@ async function startQrScanner() {
     query("#qrStatus").textContent = "Android画面のQRコードをカメラに映してください";
 
     const context = qrCanvas.getContext("2d", { willReadFrequently: true });
+    qrProcessing = false;
     const scanFrame = () => {
       if (!qrStream) return;
       if (qrVideo.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && qrVideo.videoWidth > 0) {
@@ -500,11 +666,16 @@ async function startQrScanner() {
         context.drawImage(qrVideo, 0, 0, width, height);
         const pixels = context.getImageData(0, 0, width, height);
         const result = window.jsQR(pixels.data, width, height, { inversionAttempts: "dontInvert" });
-        if (result?.data) {
-          useQrPayload(result.data).catch((error) => {
-            query("#qrStatus").textContent = "QR読み取りエラー: " + error.message;
-            if (qrStream) qrFrame = requestAnimationFrame(scanFrame);
-          });
+        if (result?.data && !qrProcessing) {
+          qrProcessing = true;
+          useQrPayload(result.data)
+            .catch((error) => {
+              query("#qrStatus").textContent = "QR読み取りエラー: " + error.message;
+            })
+            .finally(() => {
+              qrProcessing = false;
+              if (qrStream) qrFrame = requestAnimationFrame(scanFrame);
+            });
           return;
         }
       }
