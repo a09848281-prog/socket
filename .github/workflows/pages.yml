@@ -18,13 +18,13 @@ jobs:
   deploy:
     environment:
       name: github-pages
-      url: \${{ steps.deployment.outputs.page_url }}
+      url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - name: Generate runtime configuration
         env:
-          GAS_API_URL: \${{ vars.GAS_API_URL }}
+          GAS_API_URL: ${{ vars.GAS_API_URL }}
         run: |
           if [ -z "$GAS_API_URL" ]; then
             echo "Repository variable GAS_API_URL is required. Set it to the deployed GAS /exec URL."
