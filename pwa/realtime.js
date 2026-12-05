@@ -97,7 +97,7 @@ export class RealtimeBridge {
       });
     };
     watchChannel("notifications", this.notifications);
-                    watchChannel("acks", this.acks);
+    watchChannel("acks", this.acks);
 
     // In Ably JS SDK v2, subscribe() returns a Promise for the channel attach.
     // Observe every promise: an attach/capability failure must never become an
