@@ -122,6 +122,10 @@ assert.ok(notificationService.includes("requestRebind("),
 assert.ok(bridgeRuntime.includes("MessageExtras(extras)"), "Ably push payload extras are not attached");
 assert.ok(bridgeRuntime.includes("enqueueTestNotification("), "Android end-to-end test event is missing");
 assert.ok(bridgeRuntime.includes("lastConnectionError"), "Android Ably failure reason is not exposed");
+assert.ok(bridgeRuntime.includes("scheduleClientRestart"), "Terminal Ably failures lack bounded client restart");
+assert.ok(bridgeRuntime.includes("reconnectAttempts"), "Ably retry backoff counter is missing");
+assert.ok(mainActivity.includes("handler.postDelayed(this, 2000)"),
+  "Android Ably diagnostic status is not refreshed while visible");
 assert.ok(bridgeRuntime.includes("connectionState"), "Android Ably state is not exposed");
 assert.ok(bridgeRuntime.includes('equals("connected"'),
   "Outbox must wait for Ably connected before publishing");
