@@ -46,7 +46,11 @@ async function loadOrCreateIdentity() {
     await put("meta", "deviceId", deviceId);
   }
   const encryptedCredential = await get("meta", "credential");
-  if (encryptedCredential) {
+  if (typeof encryptedCredential === "string") {
+    // Migrate credentials saved in plaintext by the first PWA prototype.
+    credential = encryptedCredential;
+    await put("meta", "credential", await seal(key, { value: credential }));
+  } else if (encryptedCredential) {
     credential = (await open(key, encryptedCredential)).value;
   } else {
     credential = randomId();
