@@ -1,7 +1,7 @@
 name: Deploy PWA to GitHub Pages
 on:
   pull_request:
-    paths: [pwa/**, gas/**, .github/workflows/pages.yml]
+    paths: [pwa/**, gas/**, scripts/**, tests/**, .github/workflows/pages.yml]
   push:
     branches: [main]
     paths: [pwa/**, gas/**, .github/workflows/pages.yml]
@@ -28,6 +28,9 @@ jobs:
           node --input-type=module --check < pwa/crypto.js
           node --input-type=module --check < pwa/store.js
           node --check pwa/sw.js
+          node --check pwa/protocol.mjs
+          node --test tests/protocol.test.mjs
+          node scripts/validate.mjs
           cp gas/Code.gs /tmp/Code.js
           node --check /tmp/Code.js
 
@@ -52,7 +55,7 @@ jobs:
           const fs = require("node:fs");
           const config = {
             gasApiUrl: process.env.GAS_API_URL,
-            appVersion: "1.5.0"
+            appVersion: "1.5.1"
           };
           const content = "window.APP_CONFIG = Object.freeze(" + JSON.stringify(config) + ");" + String.fromCharCode(10);
           fs.writeFileSync("pwa/config.js", content, { encoding: "utf8" });
