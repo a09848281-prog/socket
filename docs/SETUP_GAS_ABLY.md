@@ -1,6 +1,6 @@
 # セットアップ手順（GAS・Sheets・Ably・Android・PWA）
 
-この手順は fix/setup-and-runtime-stability ブランチの実装に対応します。順番どおり設定してください。Ably の秘密鍵を GitHub、Android、PWA に置いてはいけません。
+この手順は v1.5.1 のリリース候補コードの実装に対応します。順番どおり設定してください。Ably の秘密鍵を GitHub、Android、PWA に置いてはいけません。
 
 ## 全体の流れ
 
@@ -71,9 +71,9 @@ GAS を後から修正した場合は、保存だけでなく「デプロイを�
 
 ### 4-1. 今回の更新コードを既存GASへ反映する場合
 
-この更新では、短い11文字のペアリングIDを受け付けるため、GAS側の検証も変更しています。既に古い版のGASをデプロイ済みの場合、GitHub側だけを更新しても短いIDは拒否されます。
+v1.5.1では短い11文字のペアリングID、pairing.requestの再試行、pairing.approveの冪等性などを扱うため、GAS側の処理も変更しています。既に古い版のGASをデプロイ済みの場合、GitHub側だけを更新しても短いIDは拒否されます。
 
-1. PR #2をmainへ取り込んだ後、GitHubの `gas/Code.gs` を開き、全文をコピーします。
+1. v1.5.1の変更をmainへ反映した後、GitHubの `gas/Code.gs` を開き、全文をコピーします。
 2. 既存のGoogle Apps Scriptプロジェクトを開き、Code.gsを新しい内容に置き換えて保存します。
 3. 「デプロイ」→「デプロイを管理」から既存Webアプリの編集を開き、「バージョン」を「新バージョン」にしてデプロイします。
 4. 既存デプロイを更新すれば、通常は同じ `/exec` URLを継続利用できます。GitHubの `GAS_API_URL` を変更する必要はありません。
@@ -94,7 +94,7 @@ Ably API keyやSpreadsheet IDのスクリプトプロパティは変更しませ
 
 1. リポジトリの「Settings」→「Pages」を開きます。
 2. Build and deployment の Source を GitHub Actions に設定します。
-3. fix/setup-and-runtime-stability の変更を main に取り込んだ後、pwa/ または Pages workflow が更新されると公開ワークフローが動きます。
+3. v1.5.1の変更をmainに反映した後、pwa/ または Pages workflow が更新されると公開ワークフローが動きます。
 4. 「Actions」→「Deploy PWA to GitHub Pages」の最新実行が成功することを確認します。
 5. ワークフローが作った HTTPS の Pages URL を開きます。
 
@@ -112,7 +112,7 @@ Pages workflow は Repository Variable GAS_API_URL から pwa/config.js を自�
 4. ZIP を展開して app-debug.apk を Android スマートフォンへ移します。
 5. Android の設定で、必要に応じてこの APK のインストールを許可してインストールします。
 
-Android workflow は安定版の Android SDK API 36 を使います。Android workflow も Repository Variable GAS_API_URL を読み込みます。未登録の場合はコンパイル確認用 APK を警告付きで作成しますが、接続先が空なのでペアリングはできません。実際に使う APK を作る前に必ず変数を登録し、Actions を再実行してください。
+Android workflow は安定版の Android SDK API 36 を使い、APK Artifactは90日保持します。v1.5.1はversionCode 5 / versionName 1.5.1です。Android workflow も Repository Variable GAS_API_URL を読み込みます。未登録の場合はコンパイル確認用 APK を警告付きで作成しますが、接続先が空なのでペアリングはできません。実際に使う APK を作る前に必ず変数を登録し、Actions を再実行してください。
 
 ### Android Studio でローカルビルドする方法
 
@@ -152,6 +152,8 @@ local.properties は Git 管理対象外です。Ably API key はここにも入
 QRコードには一時的なペアリングIDと8桁コードだけを格納します。Ably API key、端末資格情報、通知本文は含めません。QRコードは一度限りの短期情報として扱い、他人に見せないでください。QRの読み取りにはjsQR 1.4.0（Apache-2.0）をCDNから読み込みます。カメラ画像はブラウザー内でデコードし、画像データをGASへ送信しません。
 
 ## 10. 動作確認
+
+v1.5.1の自動チェックにはNodeのプロトコルテストと複数ファイル整合性チェックが含まれます。これはiPad/Androidの実機テストの代わりにはなりません。監査で確認した30項目と未確認事項はdocs/BUG_AUDIT.mdを参照してください。
 
 最初は個人情報を含まないテスト通知で確認します。
 
