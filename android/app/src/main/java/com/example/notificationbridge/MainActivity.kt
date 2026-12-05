@@ -27,6 +27,7 @@ import java.util.Locale
 import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
+    private val REQUEST_POST_NOTIFICATIONS = 6102
     private val executor = Executors.newSingleThreadExecutor()
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var secureStore: SecureStore
