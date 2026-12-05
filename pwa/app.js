@@ -215,6 +215,7 @@ async function openApplication() {
   app.classList.remove("hidden");
   query("#securitySettings").classList.remove("hidden");
   query("#lockButton").classList.toggle("hidden", securityMode !== "password");
+  query("#disablePasswordButton").classList.toggle("hidden", securityMode !== "password");
   query("#securityDescription").textContent = securityMode === "password"
     ? "パスワード保護が有効です。ロック中は通知本文・送信元を表示せず、リアルタイム接続も停止します。"
     : "パスワードなしです。開くと自動で起動します。このモードでは同じブラウザープロファイルにアクセスできる人からデータを保護できません。";
@@ -288,63 +289,67 @@ async function unlockApplication() {
 async function changeProtection(newPassword) {
   if (!key || !credential) throw new Error("ロック解除してから操作してください");
 
+  const namespace = await get("meta", "namespace");
+  const deviceId = await get("meta", "deviceId");
   bridge?.close();
   bridge = null;
 
-  const entries = await list();
-  const plainEvents = await Promise.all(entries.map(async (entry) => ({
-    eventId: entry.eventId,
-    at: entry.at,
-    value: await open(key, entry.encrypted)
-  })));
+  try {
+    const entries = await list();
+    const plainEvents = await Promise.all(entries.map(async (entry) => ({
+      eventId: entry.eventId,
+      at: entry.at,
+      value: await open(key, entry.encrypted)
+    })));
 
-  const storedCredential = await get("meta", "credential");
-  let plainCredential = credential;
-  if (typeof storedCredential === "string") plainCredential = storedCredential;
-  else if (storedCredential) plainCredential = (await open(key, storedCredential)).value;
+    const storedCredential = await get("meta", "credential");
+    let plainCredential = credential;
+    if (typeof storedCredential === "string") plainCredential = storedCredential;
+    else if (storedCredential) plainCredential = (await open(key, storedCredential)).value;
 
-  let nextKey;
-  let nextMode;
-  let salt = null;
-  let localKey = null;
-  if (newPassword) {
-    salt = newSalt();
-    nextKey = await deriveKey(newPassword, new Uint8Array(salt));
-    nextMode = "password";
-  } else {
-    localKey = randomId();
-    nextKey = await deriveLocalKey(localKey);
-    nextMode = "none";
+    let nextKey;
+    let nextMode;
+    let salt = null;
+    let localKey = null;
+    if (newPassword) {
+      salt = newSalt();
+      nextKey = await deriveKey(newPassword, new Uint8Array(salt));
+      nextMode = "password";
+    } else {
+      localKey = randomId();
+      nextKey = await deriveLocalKey(localKey);
+      nextMode = "none";
+    }
+
+    const encryptedCredential = await seal(nextKey, { value: plainCredential });
+    const encryptedEvents = await Promise.all(plainEvents.map(async (entry) => ({
+      eventId: entry.eventId,
+      at: entry.at,
+      encrypted: await seal(nextKey, entry.value)
+    })));
+
+    await replaceProtectedData({
+      credential: encryptedCredential,
+      events: encryptedEvents,
+      mode: nextMode,
+      salt,
+      localKey
+    });
+
+    key = nextKey;
+    credential = plainCredential;
+    securityMode = nextMode;
+    query("#newPassword").value = "";
+    query("#newPasswordConfirm").value = "";
+    query("#lockButton").classList.toggle("hidden", securityMode !== "password");
+    query("#disablePasswordButton").classList.toggle("hidden", securityMode !== "password");
+    query("#securityDescription").textContent = securityMode === "password"
+      ? "パスワード保護が有効です。ロック中は通知本文・送信元を表示せず、リアルタイム接続も停止します。"
+      : "パスワードなしです。開くと自動で起動します。このモードでは同じブラウザープロファイルにアクセスできる人からデータを保護できません。";
+  } finally {
+    // A failed key rotation leaves the old key valid; restore the live connection.
+    if (namespace && deviceId && key && credential) await connect(namespace, deviceId);
   }
-
-  const encryptedCredential = await seal(nextKey, { value: plainCredential });
-  const encryptedEvents = await Promise.all(plainEvents.map(async (entry) => ({
-    eventId: entry.eventId,
-    at: entry.at,
-    encrypted: await seal(nextKey, entry.value)
-  })));
-
-  await replaceProtectedData({
-    credential: encryptedCredential,
-    events: encryptedEvents,
-    mode: nextMode,
-    salt,
-    localKey
-  });
-
-  key = nextKey;
-  credential = plainCredential;
-  securityMode = nextMode;
-  query("#newPassword").value = "";
-  query("#newPasswordConfirm").value = "";
-  query("#lockButton").classList.toggle("hidden", securityMode !== "password");
-  query("#securityDescription").textContent = securityMode === "password"
-    ? "パスワード保護が有効です。ロック中は通知本文・送信元を表示せず、リアルタイム接続も停止します。"
-    : "パスワードなしです。開くと自動で起動します。このモードでは同じブラウザープロファイルにアクセスできる人からデータを保護できません。";
-
-  const namespace = await get("meta", "namespace");
-  const deviceId = await get("meta", "deviceId");
-  if (namespace && deviceId) await connect(namespace, deviceId);
 }
 
 async function saveNewPassword() {
@@ -467,6 +472,7 @@ async function startQrScanner() {
         if (result?.data) {
           useQrPayload(result.data).catch((error) => {
             query("#qrStatus").textContent = "QR読み取りエラー: " + error.message;
+            if (qrStream) qrFrame = requestAnimationFrame(scanFrame);
           });
           return;
         }
