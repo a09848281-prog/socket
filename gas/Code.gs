@@ -304,16 +304,12 @@ function expirePairings_(sheet, now) {
 }
 
 function rateLimit_(key, limit, seconds) {
-  const lock = LockService.getScriptLock();
-  if (!lock.tryLock(2000)) throw new BridgeError_("busy");
-  try {
-    const cache = CacheService.getScriptCache();
-    const count = Number(cache.get(key) || "0") + 1;
-    if (count > limit) throw new BridgeError_("rate_limited");
-    cache.put(key, String(count), seconds);
-  } finally {
-    lock.releaseLock();
-  }
+  // Pairing create/request run inside doPost's script lock.
+  // Token issuance uses a cache-based best-effort limit without blocking the Ably request.
+  const cache = CacheService.getScriptCache();
+  const count = Number(cache.get(key) || "0") + 1;
+  if (count > limit) throw new BridgeError_("rate_limited");
+  cache.put(key, String(count), seconds);
 }
 
 function withLock_(callback) {
