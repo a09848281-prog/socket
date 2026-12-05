@@ -1,5 +1,5 @@
 import { deriveKey, seal, open, randomId, sha256 } from "./crypto.js";
-import { put, get, list, hasEvent } from "./store.js";
+import { put, get, list, remove, hasEvent } from "./store.js";
 import { RealtimeBridge } from "./realtime.js";
 
 let key = null;
@@ -47,7 +47,6 @@ async function loadOrCreateIdentity() {
   }
   const encryptedCredential = await get("meta", "credential");
   if (encryptedCredential) {
-    // A wrong password or corrupted record fails here; do not silently replace credentials.
     credential = (await open(key, encryptedCredential)).value;
   } else {
     credential = randomId();
@@ -87,7 +86,7 @@ async function render() {
             expiresAt: Date.now() + 10 * 60 * 1000
           });
           replyInput.value = "";
-          pairingState.textContent = "返信要求をAndroidに送信しました";
+          pairingState.textContent = "返信要求を送信しました。Android側の結果を待っています";
         } catch (error) {
           pairingState.textContent = "返信送信失敗: " + error.message;
         } finally {
@@ -101,18 +100,52 @@ async function render() {
   query("#events").replaceChildren(...nodes);
 }
 
+async function acknowledge(eventId) {
+  try {
+    await bridge?.acknowledge(eventId);
+  } catch (error) {
+    state.textContent = "ACK送信待ち: " + error.message;
+  }
+}
+
 async function receive(event) {
-  if (!event?.eventId || await hasEvent(event.eventId)) {
-    if (event?.eventId) await bridge?.acknowledge(event.eventId);
+  if (!event?.eventId) return;
+  if (await hasEvent(event.eventId)) {
+    await acknowledge(event.eventId);
     return;
   }
-  await put("events", event.eventId, {
-    eventId: event.eventId,
-    at: Date.now(),
-    encrypted: await seal(key, event)
-  });
+
+  const stored = await list();
+  if (event.type === "notification.removed") {
+    for (const entry of stored) {
+      const oldEvent = await open(key, entry.encrypted);
+      if (oldEvent.notificationKey === event.notificationKey) {
+        await remove("events", entry.eventId);
+      }
+    }
+  } else if (event.type === "notification.created") {
+    // A repeated Android notification update replaces the previous visible version.
+    for (const entry of stored) {
+      const oldEvent = await open(key, entry.encrypted);
+      if (oldEvent.notificationKey === event.notificationKey) {
+        await remove("events", entry.eventId);
+      }
+    }
+    await put("events", event.eventId, {
+      eventId: event.eventId,
+      at: Date.now(),
+      encrypted: await seal(key, event)
+    });
+  } else {
+    await put("events", event.eventId, {
+      eventId: event.eventId,
+      at: Date.now(),
+      encrypted: await seal(key, event)
+    });
+  }
+
   await render();
-  await bridge?.acknowledge(event.eventId);
+  await acknowledge(event.eventId);
 }
 
 async function connect(namespace, deviceId) {
@@ -122,6 +155,9 @@ async function connect(namespace, deviceId) {
     deviceId,
     credential,
     onEvent: receive,
+    onReplyResult: (result) => {
+      pairingState.textContent = "Android返信結果: " + (result.status || "不明");
+    },
     onState: (value) => { state.textContent = "接続: " + value; }
   });
   await bridge.connect(namespace);
@@ -136,6 +172,7 @@ async function checkPairing(deviceId, pairingId) {
     await put("meta", "namespace", result.namespace);
     await put("meta", "pairingId", pairingId);
     pairingState.textContent = "ペアリング完了";
+    query("#pairing").classList.add("hidden");
     await connect(result.namespace, deviceId);
   } else {
     pairingState.textContent = "Android側の承認待ちです";
@@ -155,15 +192,17 @@ query("#unlockButton").addEventListener("click", async () => {
     const namespace = await get("meta", "namespace");
     const pairingId = await get("meta", "pairingId");
     if (namespace) {
-      await connect(namespace, deviceId);
       query("#pairing").classList.add("hidden");
+      await connect(namespace, deviceId);
     } else if (pairingId) {
       await checkPairing(deviceId, pairingId);
-      pairingTimer = setInterval(() => {
-        checkPairing(deviceId, pairingId).catch((error) => {
-          pairingState.textContent = "接続確認エラー: " + error.message;
-        });
-      }, 3000);
+      if (!pairingTimer) {
+        pairingTimer = setInterval(() => {
+          checkPairing(deviceId, pairingId).catch((error) => {
+            pairingState.textContent = "接続確認エラー: " + error.message;
+          });
+        }, 3000);
+      }
     }
 
     if ("serviceWorker" in navigator) {
@@ -179,7 +218,9 @@ query("#pairButton").addEventListener("click", async () => {
     const deviceId = await get("meta", "deviceId");
     const pairingId = query("#pairingId").value.trim();
     const code = query("#pairingCode").value.trim();
-    if (!pairingId || !/^\\d{8}$/.test(code)) throw new Error("ペアリングIDと8桁コードを入力してください");
+    if (!pairingId || !/^\d{8}$/.test(code)) {
+      throw new Error("ペアリングIDと8桁コードを入力してください");
+    }
     await gasRequest({
       action: "pairing.request",
       pairingId,
