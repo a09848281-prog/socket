@@ -232,5 +232,5 @@ object BridgeRuntime {
     }
 
     private const val ACK_TIMEOUT_MS = 15_000L
-    private const val MAX_ATTEMPTS = 10
+    private const val MAX_ATTEMPTS = 10_000
 }
