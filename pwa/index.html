@@ -1,1 +1,44 @@
-<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="manifest" href="./manifest.webmanifest"><link rel="stylesheet" href="./style.css"><title>Notification Bridge</title></head><body><main><h1>Notification Bridge</h1><p id="state" aria-live="polite">ロック中</p><section id="unlock"><input id="password" type="password" placeholder="パスワード"><button id="unlockButton">ロック解除 / 初期設定</button></section><section id="app" class="hidden"><button id="lockButton">ロック</button><p id="count">0 件</p><div id="events"></div></section></main><script src="https://cdn.ably.com/lib/ably.min-2.js"></script><script src="./config.js"></script><script type="module" src="./app.js"></script></body></html>
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#172033">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="stylesheet" href="./style.css">
+  <title>Notification Bridge</title>
+</head>
+<body>
+  <main>
+    <h1>Notification Bridge</h1>
+    <p id="state" aria-live="polite">ロック中</p>
+
+    <section id="unlock">
+      <label for="password">アプリ内データ保護パスワード</label>
+      <input id="password" type="password" minlength="8" autocomplete="current-password" placeholder="8文字以上">
+      <button id="unlockButton" type="button">ロック解除</button>
+    </section>
+
+    <section id="app" class="hidden">
+      <div class="toolbar">
+        <button id="lockButton" type="button">ロック</button>
+      </div>
+      <section id="pairing">
+        <h2>Androidとペアリング</h2>
+        <p>Androidアプリに表示されたペアリングIDと8桁コードを入力してください。</p>
+        <label for="pairingId">ペアリングID</label>
+        <input id="pairingId" autocomplete="off" placeholder="Androidに表示されたID">
+        <label for="pairingCode">8桁コード</label>
+        <input id="pairingCode" inputmode="numeric" maxlength="8" autocomplete="one-time-code" placeholder="12345678">
+        <button id="pairButton" type="button">ペアリング要求を送る</button>
+      </section>
+      <p id="pairingState" aria-live="polite"></p>
+      <h2>受信した通知 <span id="count">0 件</span></h2>
+      <div id="events"></div>
+    </section>
+  </main>
+  <script src="https://cdn.ably.com/lib/ably.min-2.js"></script>
+  <script src="./config.js"></script>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
