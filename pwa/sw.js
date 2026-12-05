@@ -74,7 +74,9 @@ self.addEventListener("push", (event) => {
     body: typeof source.body === "string" ? source.body : "",
     icon: typeof source.icon === "string" ? source.icon : undefined,
     badge: typeof source.badge === "string" ? source.badge : undefined,
-    tag: typeof source.tag === "string" ? source.tag : undefined,
+    tag: typeof source.tag === "string"
+      ? source.tag
+      : (payload?.data?.eventId ? String(payload.data.eventId) : undefined),
     data: payload?.data && typeof payload.data === "object" ? payload.data : {}
   };
   event.waitUntil(self.registration.showNotification(title, options));
