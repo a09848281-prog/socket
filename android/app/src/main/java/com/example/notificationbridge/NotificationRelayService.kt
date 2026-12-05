@@ -4,11 +4,13 @@ import android.app.Notification
 import android.app.PendingIntent
 import android.app.RemoteInput
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import org.json.JSONObject
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicLong
 
 /** Receives notifications from Android and delegates durable delivery to BridgeRuntime. */
 class NotificationRelayService : NotificationListenerService() {
@@ -20,9 +22,9 @@ class NotificationRelayService : NotificationListenerService() {
         instance = this
         BridgeRuntime.start(this)
 
-        // A listener may reconnect while notifications are already present. Send
-        // a current snapshot so the browser does not wait for the next app update.
-        activeNotifications.orEmpty().forEach { onNotificationPosted(it) }
+        // Send a current snapshot after reconnect, including notifications that
+        // were posted while the listener process was unavailable.
+        runCatching { activeNotifications.orEmpty().forEach { onNotificationPosted(it) } }
     }
 
     override fun onListenerDisconnected() {
@@ -44,18 +46,20 @@ class NotificationRelayService : NotificationListenerService() {
         val extras = notification.extras
         val actions = notification.actions.orEmpty()
         val hasReplyAction = actions.any { !it.remoteInputs.isNullOrEmpty() }
-        val now = System.currentTimeMillis()
+        val revision = nextRevision()
 
         val appName = runCatching {
             val applicationInfo = packageManager.getApplicationInfo(sbn.packageName, 0)
             packageManager.getApplicationLabel(applicationInfo).toString()
         }.getOrDefault(sbn.packageName)
 
+        val textLines = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
+            ?.joinToString("\n") { it?.toString().orEmpty() }
+            .orEmpty()
         val body = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)
             ?: extras.getCharSequence(Notification.EXTRA_TEXT)
             ?: extras.getCharSequence(Notification.EXTRA_SUMMARY_TEXT)
-            ?: extras.getCharSequence(Notification.EXTRA_TEXT_LINES)?.toString()
-            ?: ""
+            ?: textLines
 
         val event = JSONObject()
             .put("eventId", UUID.randomUUID().toString())
@@ -66,20 +70,20 @@ class NotificationRelayService : NotificationListenerService() {
             .put("title", extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty())
             .put("body", body.toString())
             .put("hasReplyAction", hasReplyAction)
-            .put("createdAt", now)
-            .put("revision", now)
+            .put("createdAt", revision / 1000L)
+            .put("revision", revision)
 
         BridgeRuntime.enqueue(this, event)
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
-        val now = System.currentTimeMillis()
+        val revision = nextRevision()
         val event = JSONObject()
             .put("eventId", UUID.randomUUID().toString())
             .put("type", "notification.removed")
             .put("notificationKey", sbn.key)
-            .put("createdAt", now)
-            .put("revision", now)
+            .put("createdAt", revision / 1000L)
+            .put("revision", revision)
         BridgeRuntime.enqueue(this, event)
     }
 
@@ -91,35 +95,44 @@ class NotificationRelayService : NotificationListenerService() {
         val expiresAt = command.optLong("expiresAt", 0L)
         if (expiresAt <= System.currentTimeMillis()) return "command_expired"
 
-        val key = command.optString("notificationKey")
+        val notificationKey = command.optString("notificationKey")
         val replyText = command.optString("replyText")
-        if (key.isBlank() || replyText.isBlank() || replyText.length > MAX_REPLY_CHARS) {
+        if (notificationKey.isBlank() || replyText.isBlank() || replyText.length > MAX_REPLY_CHARS) {
             return "invalid_command"
         }
 
-        val target = activeNotifications?.firstOrNull { it.key == key }
-            ?: return "notification_missing"
+        val target = runCatching {
+            activeNotifications?.firstOrNull { it.key == notificationKey }
+        }.getOrNull() ?: return "notification_missing"
+
         val actions = target.notification.actions.orEmpty()
-        val action = actions.firstOrNull {
-            it.semanticAction == Notification.Action.SEMANTIC_ACTION_REPLY &&
-                !it.remoteInputs.isNullOrEmpty()
-        } ?: actions.firstOrNull { !it.remoteInputs.isNullOrEmpty() }
-            ?: return "reply_unavailable"
+        val replyActions = actions.filter { !it.remoteInputs.isNullOrEmpty() }
+        if (replyActions.isEmpty()) return "reply_unavailable"
+
+        // semanticAction was added after minSdk 26, so inspect it only on API 28+.
+        val action = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            replyActions.firstOrNull {
+                it.semanticAction == Notification.Action.SEMANTIC_ACTION_REPLY
+            } ?: replyActions.first()
+        } else {
+            replyActions.first()
+        }
 
         val remoteInputs = action.remoteInputs ?: return "reply_unavailable"
-        val replyInput = remoteInputs.firstOrNull { it.allowFreeFormInput }
+        val selectedInput = remoteInputs.firstOrNull { it.allowFreeFormInput }
             ?: remoteInputs.firstOrNull()
             ?: return "reply_unavailable"
 
-        // Validate all request fields before permanently recording the command.
+        // Validate first, then persist idempotency claim immediately before the
+        // native PendingIntent. Pass the full RemoteInput array, not just one key.
         if (!commandDatabase.claimCommand(commandId)) return "duplicate"
 
         return try {
             val results = Bundle().apply {
-                putCharSequence(replyInput.resultKey, replyText)
+                putCharSequence(selectedInput.resultKey, replyText)
             }
             val fillInIntent = Intent()
-            RemoteInput.addResultsToIntent(arrayOf(replyInput), fillInIntent, results)
+            RemoteInput.addResultsToIntent(remoteInputs, fillInIntent, results)
             action.actionIntent.send(this, 0, fillInIntent)
             "sent"
         } catch (_: PendingIntent.CanceledException) {
@@ -129,8 +142,13 @@ class NotificationRelayService : NotificationListenerService() {
         }
     }
 
+    private fun nextRevision(): Long = revisions.updateAndGet { previous ->
+        maxOf(System.currentTimeMillis() * 1000L, previous + 1L)
+    }
+
     companion object {
         private const val MAX_REPLY_CHARS = 4000
+        private val revisions = AtomicLong(System.currentTimeMillis() * 1000L)
 
         @Volatile
         var instance: NotificationRelayService? = null
