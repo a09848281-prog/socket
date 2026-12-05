@@ -251,6 +251,7 @@ async function setupProtection() {
       securityMode = "password";
       await put("meta", "salt", salt);
       await put("meta", "securityMode", securityMode);
+      await put("meta", "keyCheck", await seal(key, { marker: "notification-bridge-key-check-v1" }));
       await remove("meta", "localKey");
     } else {
       const localKey = randomId();
@@ -258,6 +259,7 @@ async function setupProtection() {
       securityMode = "none";
       await put("meta", "localKey", localKey);
       await put("meta", "securityMode", securityMode);
+      await put("meta", "keyCheck", await seal(key, { marker: "notification-bridge-key-check-v1" }));
       await remove("meta", "salt");
     }
     await openApplication();
@@ -272,10 +274,22 @@ async function unlockApplication() {
     if (!salt) throw new Error("暗号化設定が見つかりません。ブラウザーデータを消去していないか確認してください");
     key = await deriveKey(query("#password").value, new Uint8Array(salt));
 
-    // Verify the key before exposing any notification data.
-    const storedCredential = await get("meta", "credential");
-    if (storedCredential && typeof storedCredential !== "string") {
-      await open(key, storedCredential);
+    // Verify the key before exposing or migrating any notification data.
+    const keyCheck = await get("meta", "keyCheck");
+    if (keyCheck) {
+      const check = await open(key, keyCheck);
+      if (check.marker !== "notification-bridge-key-check-v1") throw new Error("password_verification_failed");
+    } else {
+      const storedCredential = await get("meta", "credential");
+      if (storedCredential && typeof storedCredential !== "string") {
+        await open(key, storedCredential);
+      } else {
+        // Older installs stored a plaintext credential; use an encrypted event
+        // as the verifier before rewriting that credential under this key.
+        const entries = await list();
+        if (entries.length) await open(key, entries[0].encrypted);
+      }
+      await put("meta", "keyCheck", await seal(key, { marker: "notification-bridge-key-check-v1" }));
     }
     securityMode = "password";
     await openApplication();
@@ -328,12 +342,14 @@ async function changeProtection(newPassword) {
       encrypted: await seal(nextKey, entry.value)
     })));
 
+    const keyCheck = await seal(nextKey, { marker: "notification-bridge-key-check-v1" });
     await replaceProtectedData({
       credential: encryptedCredential,
       events: encryptedEvents,
       mode: nextMode,
       salt,
-      localKey
+      localKey,
+      keyCheck
     });
 
     key = nextKey;
@@ -535,6 +551,11 @@ async function initialize() {
       if (!localKey) throw new Error("パスワードなし用の鍵がありません。データを削除せず復旧手順を確認してください");
       securityMode = "none";
       key = await deriveLocalKey(localKey);
+      const keyCheck = await get("meta", "keyCheck");
+      if (keyCheck) {
+        const check = await open(key, keyCheck);
+        if (check.marker !== "notification-bridge-key-check-v1") throw new Error("passwordless_key_verification_failed");
+      }
       await openApplication();
     } else if (storedMode === "password") {
       securityMode = "password";
