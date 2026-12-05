@@ -125,6 +125,36 @@ export async function listStore(store) {
   });
 }
 
+export async function pruneEvents(maxCount = 500, maxAgeMs = 30 * 24 * 60 * 60 * 1000) {
+  const database = await db();
+  const entries = await listStore("events");
+  const cutoff = Date.now() - maxAgeMs;
+  const ordered = entries.sort((a, b) => (Number(a.at) || 0) - (Number(b.at) || 0));
+  const removeIds = new Set(
+    ordered
+      .filter((entry) => Number(entry.at) < cutoff)
+      .map((entry) => entry.eventId)
+  );
+
+  let remaining = ordered.length - removeIds.size;
+  for (const entry of ordered) {
+    if (remaining <= maxCount) break;
+    if (removeIds.has(entry.eventId)) continue;
+    removeIds.add(entry.eventId);
+    remaining -= 1;
+  }
+  if (!removeIds.size) return 0;
+
+  return new Promise((resolve, reject) => {
+    const transaction = database.transaction("events", "readwrite");
+    const objectStore = transaction.objectStore("events");
+    for (const eventId of removeIds) objectStore.delete(eventId);
+    transaction.oncomplete = () => resolve(removeIds.size);
+    transaction.onerror = () => reject(transaction.error || new Error("event_prune_failed"));
+    transaction.onabort = () => reject(transaction.error || new Error("event_prune_aborted"));
+  });
+}
+
 export async function hasEvent(id) {
   const entry = await get("receipts", id);
   if (!entry) return false;
