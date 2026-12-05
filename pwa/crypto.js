@@ -33,9 +33,12 @@ export async function open(key, value) {
   return JSON.parse(dec.decode(data));
 }
 
-// 32 random bytes = 256 bits. Use URL-safe text for identifiers and credentials.
+// 32 random bytes = 256 bits. Replace Base64 characters without regex escaping hazards.
 export const randomId = () =>
-  b64(crypto.getRandomValues(new Uint8Array(32))).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/g, "");
+  b64(crypto.getRandomValues(new Uint8Array(32)))
+    .replaceAll("+", "-")
+    .replaceAll("/", "_")
+    .replaceAll("=", "");
 
 export const sha256 = async (value) =>
   b64(new Uint8Array(await crypto.subtle.digest("SHA-256", enc.encode(value))));
