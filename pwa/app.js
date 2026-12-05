@@ -15,6 +15,7 @@ let sessionGeneration = 0;
 let qrStream = null;
 let qrFrame = null;
 let qrProcessing = false;
+let lastQrScanAt = 0;
 let receiveChain = Promise.resolve();
 const pendingReplyIds = new Set();
 
@@ -293,6 +294,27 @@ async function connect(namespace, deviceId) {
   }
 }
 
+async function reconnectBridge() {
+  const generation = sessionGeneration;
+  if (!key || !credential) {
+    state.textContent = "先にロックを解除してください";
+    return;
+  }
+  const namespace = await get("meta", "namespace");
+  const deviceId = await get("meta", "deviceId");
+  if (generation !== sessionGeneration || !key) return;
+  if (!namespace || !deviceId) {
+    state.textContent = "まだAndroidとペアリングされていません";
+    return;
+  }
+  try {
+    state.textContent = "再接続しています";
+    await connect(namespace, deviceId);
+  } catch (error) {
+    state.textContent = "再接続に失敗しました: " + error.message;
+  }
+}
+
 async function checkPairing(deviceId, pairingId) {
   const generation = sessionGeneration;
   const activeCredential = credential;
@@ -311,8 +333,19 @@ async function checkPairing(deviceId, pairingId) {
     pairingState.textContent = "ペアリング完了";
     query("#pairing").classList.add("hidden");
     await connect(result.namespace, deviceId);
+  } else if (result.status === "expired") {
+    if (pairingTimer) clearInterval(pairingTimer);
+    pairingTimer = null;
+    await remove("meta", "pairingId");
+    query("#pairingId").value = "";
+    query("#pairingCode").value = "";
+    pairingState.textContent = "ペアリングコードの有効期限が切れました。Androidで新しいQRコードを表示してください。";
+  } else if (result.status === "pending_approval" || result.status === "created") {
+    pairingState.textContent = result.status === "pending_approval"
+      ? "Android側の承認待ちです"
+      : "Android側でQRコードが表示されています。読み取りを待っています";
   } else {
-    pairingState.textContent = "Android側の承認待ちです";
+    pairingState.textContent = "ペアリング状態を確認できません: " + result.status;
   }
 }
 
@@ -657,7 +690,10 @@ async function startQrScanner() {
     qrProcessing = false;
     const scanFrame = () => {
       if (!qrStream) return;
-      if (qrVideo.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && qrVideo.videoWidth > 0) {
+      const now = performance.now();
+      if (now - lastQrScanAt >= 250 &&
+          qrVideo.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && qrVideo.videoWidth > 0) {
+        lastQrScanAt = now;
         const scale = Math.min(1, 640 / qrVideo.videoWidth);
         const width = Math.max(1, Math.round(qrVideo.videoWidth * scale));
         const height = Math.max(1, Math.round(qrVideo.videoHeight * scale));
@@ -693,6 +729,11 @@ async function resetLocalData() {
     "通知履歴・このiPadのペアリング情報・保存済み認証情報をすべて削除します。削除後はAndroidから新しくペアリングし直す必要があります。続行しますか？"
   );
   if (!confirmed) return;
+  sessionGeneration += 1;
+  pairingCheckBusy = false;
+  pendingReplyIds.clear();
+  if (pairingTimer) clearInterval(pairingTimer);
+  pairingTimer = null;
   try {
     await stopQrScanner();
     bridge?.close();
@@ -710,6 +751,7 @@ async function lockApplication() {
   if (securityMode !== "password") return;
   sessionGeneration += 1;
   pairingCheckBusy = false;
+  pendingReplyIds.clear();
   await stopQrScanner();
   if (pairingTimer) clearInterval(pairingTimer);
   pairingTimer = null;
@@ -736,6 +778,7 @@ query("#setupButton").addEventListener("click", setupProtection);
 query("#unlockButton").addEventListener("click", unlockApplication);
 query("#resetButton").addEventListener("click", resetLocalData);
 query("#lockButton").addEventListener("click", lockApplication);
+query("#reconnectButton").addEventListener("click", reconnectBridge);
 query("#savePasswordButton").addEventListener("click", saveNewPassword);
 query("#disablePasswordButton").addEventListener("click", disablePassword);
 query("#pairButton").addEventListener("click", requestPairing);
