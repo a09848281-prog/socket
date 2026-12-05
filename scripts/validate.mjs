@@ -120,6 +120,8 @@ assert.ok(relayService.includes("stopForeground(STOP_FOREGROUND_REMOVE)"),
 assert.ok(notificationService.includes("requestRebind("),
   "Notification listener rebind request is missing");
 assert.ok(bridgeRuntime.includes("MessageExtras(extras)"), "Ably push payload extras are not attached");
+assert.ok(bridgeRuntime.includes("record.attempts == 0"),
+  "Outbox retry must not repeatedly alert the OS with the same Web Push");
 assert.ok(bridgeRuntime.includes("enqueueTestNotification("), "Android end-to-end test event is missing");
 assert.ok(bridgeRuntime.includes("lastConnectionError"), "Android Ably failure reason is not exposed");
 assert.ok(bridgeRuntime.includes("scheduleClientRestart"), "Terminal Ably failures lack bounded client restart");
