@@ -129,8 +129,15 @@ assert.ok(relayService.includes("stopForeground(STOP_FOREGROUND_REMOVE)"),
 assert.ok(notificationService.includes("requestRebind("),
   "Notification listener rebind request is missing");
 assert.ok(bridgeRuntime.includes("MessageExtras(extras)"), "Ably push payload extras are not attached");
-assert.ok(bridgeRuntime.includes("record.attempts == 0"),
-  "Outbox retry must not repeatedly alert the OS with the same Web Push");
+assert.ok(bridgeRuntime.includes("!record.pushAttempted"),
+  "Web Push must be retried until the first publish succeeds");
+assert.ok(bridgeRuntime.includes("store.markPushAttempted(record.eventId)"),
+  "Successful Push publish state must be persisted before ACK retries");
+const outboxDatabase = read("android/app/src/main/java/com/example/notificationbridge/OutboxDatabase.kt");
+assert.ok(outboxDatabase.includes('null, 3), OutboxStore'),
+  "Outbox database schema version must be 3 for pushAttempted migration");
+assert.ok(outboxDatabase.includes("pushAttempted INTEGER NOT NULL DEFAULT 0"),
+  "Outbox schema must persist first successful Push publish state");
 assert.ok(bridgeRuntime.includes("enqueueTestNotification("), "Android end-to-end test event is missing");
 assert.ok(bridgeRuntime.includes("lastConnectionError"), "Android Ably failure reason is not exposed");
 assert.ok(bridgeRuntime.includes("scheduleClientRestart"), "Terminal Ably failures lack bounded client restart");
