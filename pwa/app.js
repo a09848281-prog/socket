@@ -308,6 +308,11 @@ async function connect(namespace, deviceId) {
         if (value && typeof value === "object") {
           const reason = value.reason ? " — " + value.reason : "";
           state.textContent = "Ably: " + value.current + reason;
+          if (String(value.current).toLowerCase() === "connected") {
+            render(sessionKey, generation).catch((error) => {
+              state.textContent = "通知一覧の更新に失敗しました: " + error.message;
+            });
+          }
         } else {
           state.textContent = "Ably: " + value;
         }
@@ -317,10 +322,15 @@ async function connect(namespace, deviceId) {
   bridge = nextBridge;
   const attempt = (async () => {
     try {
-      await nextBridge.connect(namespace);
+      const connected = await nextBridge.connect(namespace);
       if (generation !== sessionGeneration || key !== sessionKey) {
         nextBridge.close();
         if (bridge === nextBridge) bridge = null;
+        return false;
+      }
+      if (connected !== true) {
+        // A local wait timeout is diagnostic only; keep the Ably instance alive
+        // so SDK auto-reconnect can recover and onState can refresh the UI.
         return false;
       }
       await render(sessionKey, generation);
