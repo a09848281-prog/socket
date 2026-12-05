@@ -74,6 +74,9 @@ const appVersion = pagesWorkflow.match(/appVersion: "([^"]+)"/)?.[1];
 assert.equal(versionName, appVersion, "Android and PWA runtime versions must match");
 
 assert.ok(exists("tests/protocol.test.mjs"), "Protocol unit tests are missing");
+assert.ok(exists("tests/realtime.test.mjs"), "Ably realtime regression tests are missing");
+assert.ok(app.includes("connected !== true"), "PWA must not report a local connection-wait timeout as connected");
+assert.ok(app.includes("render(sessionKey, generation).catch"), "PWA must refresh notification UI after an Ably reconnect");
 
 // v1.6.0: Web Push path must include each required layer.
 assert.ok(html.includes("push.umd.min-2.js"), "Ably Push v2 plugin is not loaded");
