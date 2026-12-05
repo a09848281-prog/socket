@@ -81,7 +81,7 @@ assert.ok(html.includes('id="enablePushButton"') && html.includes('id="disablePu
   "PWA Web Push enable/disable controls are missing");
 assert.ok(app.includes("Notification.permission"), "PWA notification permission state is not inspected");
 assert.ok(app.includes("activeNamespace"), "Push activation must use an in-memory namespace");
-assert.ok(realtime.includes("plugins: { Push: window.AblyPushPlugin }"),
+assert.ok(realtime.includes("options.plugins = { Push: window.AblyPushPlugin }"),
   "Ably Push plugin is not installed on the Realtime client");
 assert.ok(realtime.includes("pushServiceWorkerUrl"), "Ably service worker URL is missing");
 assert.ok(realtime.includes("this.client.push.activate()"), "Ably browser push activation is missing");
