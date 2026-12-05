@@ -45,19 +45,32 @@
         <button id="lockButton" type="button">ロック</button>
       </div>
 
-      <section id="securitySettings" class="hidden">
-        <h2>パスワード設定</h2>
-        <p id="securityDescription"></p>
-        <label for="newPassword">新しいパスワード（8文字以上）</label>
-        <input id="newPassword" type="password" minlength="8" autocomplete="new-password" placeholder="新しいパスワード">
-        <label for="newPasswordConfirm">新しいパスワード（確認）</label>
-        <input id="newPasswordConfirm" type="password" minlength="8" autocomplete="new-password" placeholder="もう一度入力">
-        <button id="savePasswordButton" type="button">パスワードを設定・変更</button>
-        <button id="disablePasswordButton" class="secondary" type="button">パスワードを使わない</button>
-      </section>
+      <details id="settingsPanel" class="settings-panel">
+        <summary>設定</summary>
+        <section id="securitySettings" class="hidden">
+          <h2>パスワード設定</h2>
+          <p id="securityDescription"></p>
+          <label for="newPassword">新しいパスワード（8文字以上）</label>
+          <input id="newPassword" type="password" minlength="8" autocomplete="new-password" placeholder="新しいパスワード">
+          <label for="newPasswordConfirm">新しいパスワード（確認）</label>
+          <input id="newPasswordConfirm" type="password" minlength="8" autocomplete="new-password" placeholder="もう一度入力">
+          <button id="savePasswordButton" type="button">パスワードを設定・変更</button>
+          <button id="disablePasswordButton" class="secondary" type="button">パスワードを使わない</button>
+        </section>
+        <section id="pushSettings">
+          <h2>バックグラウンド通知（Web Push）</h2>
+          <p>通知を許可すると、PWAを閉じていてもiPadへ通知を届けられます。</p>
+          <p id="pushStatus" aria-live="polite">通知設定を確認しています</p>
+          <button id="enablePushButton" type="button">Web Pushを有効にする</button>
+          <button id="disablePushButton" class="secondary" type="button">Web Pushを停止する</button>
+          <p class="muted">iPadではPWAをホーム画面に追加し、そのアイコンから開いて許可してください。許可しない場合も、PWAを開いている間のリアルタイム受信は利用できます。</p>
+        </section>
+      </details>
 
-      <section id="pairing">
-        <h2>Androidとペアリング</h2>
+      <details id="pairingPanel" class="settings-panel">
+        <summary>ペアリング設定</summary>
+        <section id="pairing">
+          <h2>Androidとペアリング</h2>
         <p>Androidアプリに表示されたQRコードをカメラで読み取ってください。カメラを使わない場合は、短いIDと8桁コードを手入力できます。</p>
         <button id="scanButton" type="button">QRコードをカメラで読み取る</button>
         <div id="qrScanner" class="hidden">
@@ -74,7 +87,8 @@
           <input id="pairingCode" inputmode="numeric" maxlength="8" autocomplete="one-time-code" placeholder="12345678">
           <button id="pairButton" type="button">ペアリング要求を送る</button>
         </details>
-      </section>
+        </section>
+      </details>
 
       <p id="deviceIdentity" class="device-identity"></p>
       <p id="pairingState" aria-live="polite"></p>
@@ -83,6 +97,7 @@
     </section>
   </main>
   <script src="https://cdn.ably.com/lib/ably.min-2.js"></script>
+  <script src="https://cdn.ably.com/lib/push.umd.min-2.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
   <script src="./config.js"></script>
   <script type="module" src="./app.js"></script>
