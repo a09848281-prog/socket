@@ -267,7 +267,9 @@ object BridgeRuntime {
 
                     val payload = JSONObject(secureStore.decrypt(record.payloadJson))
                     val message = Message(record.type, payload)
-                    if (record.type == "notification.created") {
+                    // A push is a wake-up/alert, not the durable ACK channel.
+                    // Retrying an unacknowledged event must not keep alerting the OS.
+                    if (record.type == "notification.created" && record.attempts == 0) {
                         val appName = payload.optString("appName", "通知")
                         val rawTitle = payload.optString("title")
                         val pushTitle = (if (rawTitle.isBlank()) appName else "$appName: $rawTitle").take(120)
