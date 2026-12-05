@@ -34,7 +34,8 @@ class FakeRealtime {
     };
     this.channels = {
       get: () => ({
-        subscribe: () => {},
+        on: () => {},
+        subscribe: async () => {},
         publish: async () => {},
         push: {
           subscribeDevice: async () => {},
