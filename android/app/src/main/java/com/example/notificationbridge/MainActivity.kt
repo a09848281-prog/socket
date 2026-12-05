@@ -137,7 +137,7 @@ class MainActivity : Activity() {
         if (approvalSecret.isBlank()) return
 
         pendingPairingId = pairingId
-        pairingView.text = "短いペアリングID: $pairingId\\n8桁コード: $code\\n\\niPadのPWAでQRコードを読み取ってください。"
+        pairingView.text = "短いペアリングID: $pairingId\n8桁コード: $code\n\niPadのPWAでQRコードを読み取ってください。"
         showPairingQr(pairingId, code)
         createButton.isEnabled = false
         createButton.text = "ペアリング待機中"
