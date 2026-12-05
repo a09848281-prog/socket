@@ -1,54 +1,7 @@
-const DB_NAME = "notification-bridge";
-const DB_VERSION = 1;
-const PROCESSED_STORE = "processed";
-const EVENT_STORE = "events";
-
-function openDb() {
-  return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, DB_VERSION);
-    request.onupgradeneeded = () => {
-      const db = request.result;
-      db.createObjectStore(PROCESSED_STORE, { keyPath: "eventId" });
-      db.createObjectStore(EVENT_STORE, { keyPath: "eventId" });
-    };
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  });
-}
-
-async function applyEventExactlyOnce(event) {
-  if (!event?.eventId || !event?.type || !event?.createdAt) throw new Error("Invalid bridge event");
-  const db = await openDb();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction([PROCESSED_STORE, EVENT_STORE], "readwrite");
-    const processed = tx.objectStore(PROCESSED_STORE);
-    const events = tx.objectStore(EVENT_STORE);
-    const prior = processed.get(event.eventId);
-    prior.onsuccess = () => {
-      if (prior.result) return resolve({ applied: false });
-      // Persist payload encrypted by the lock-key module before production use.
-      events.put(event);
-      processed.put({ eventId: event.eventId, processedAt: Date.now() });
-      resolve({ applied: true });
-    };
-    tx.onabort = () => reject(tx.error);
-    tx.onerror = () => reject(tx.error);
-  });
-}
-
-const state = document.querySelector("#connection-state");
-const count = document.querySelector("#event-count");
-let applied = 0;
-
-// Integration boundary: use an Ably client initialized with a short-lived GAS-issued token.
-export async function receiveBridgeEvent(event) {
-  const result = await applyEventExactlyOnce(event);
-  if (result.applied) {
-    applied += 1;
-    count.textContent = applied + " 件";
-  }
-  return { eventId: event.eventId, accepted: true, duplicate: !result.applied };
-}
-
-state.textContent = window.APP_CONFIG?.gasApiUrl ? "認証サーバー設定済み" : "config.js を設定してください";
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js").catch(() => {});
+import{deriveKey,seal,open,randomId,sha256}from"./crypto.js";import{put,get,list,hasEvent}from"./store.js";import{RealtimeBridge}from"./realtime.js";
+let key,bridge;const q=s=>document.querySelector(s),state=q("#state"),app=q("#app");
+async function ensureSalt(){let s=await get("meta","salt");if(!s){s=crypto.getRandomValues(new Uint8Array(16));await put("meta","salt",Array.from(s));}return new Uint8Array(s);}
+async function render(){const items=await list();q("#count").textContent=items.length+" 件";q("#events").replaceChildren(...(await Promise.all(items.sort((a,b)=>b.at-a.at).map(async e=>{const data=await open(key,e.encrypted);const x=document.createElement("article");x.textContent=data.appName+" — "+data.title;return x;}))));}
+async function receive(event){if(!event?.eventId||await hasEvent(event.eventId))return;await put("events",event.eventId,{eventId:event.eventId,at:Date.now(),encrypted:await seal(key,event)});await render();}
+q("#unlockButton").onclick=async()=>{try{key=await deriveKey(q("#password").value,await ensureSalt());let id=await get("meta","deviceId");let credential=await get("meta","credential");let ns=await get("meta","namespace");if(!id){id=randomId();credential=randomId();await put("meta","deviceId",id);await put("meta","credential",credential);}app.classList.remove("hidden");q("#unlock").classList.add("hidden");state.textContent="ロック解除済み";await render();if(ns&&window.APP_CONFIG?.gasApiUrl){bridge=new RealtimeBridge({endpoint:window.APP_CONFIG.gasApiUrl,deviceId:id,credential,onEvent:receive,onState:s=>state.textContent="接続: "+s});await bridge.connect(ns);}}catch(e){state.textContent="解除または接続に失敗: "+e.message;}};
+q("#lockButton").onclick=()=>{bridge?.close();key=null;app.classList.add("hidden");q("#unlock").classList.remove("hidden");state.textContent="ロック中";};
