@@ -72,10 +72,22 @@ function createPairing_(r) {
     }
   }
 
-  sheet.appendRow([
-    r.pairingId, r.androidDeviceId, r.codeHash, r.approvalSecretHash,
-    r.androidCredentialHash, "", "", "", "created", now + PAIRING_TTL_MS, "", now
-  ]);
+  const pairingValues = {
+    pairingId: r.pairingId,
+    androidDeviceId: r.androidDeviceId,
+    codeHash: r.codeHash,
+    approvalSecretHash: r.approvalSecretHash,
+    androidCredentialHash: r.androidCredentialHash,
+    pwaDeviceId: "",
+    pwaCredentialHash: "",
+    namespace: "",
+    status: "created",
+    expiresAt: now + PAIRING_TTL_MS,
+    usedAt: "",
+    createdAt: now
+  };
+  const headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
+  sheet.appendRow(headers.map((header) => pairingValues[header] ?? ""));
   return json_({ ok: true, expiresAt: now + PAIRING_TTL_MS });
 }
 
@@ -351,7 +363,20 @@ function sheet_(name, headers) {
   let sheet = ss.getSheetByName(name);
   if (!sheet) {
     sheet = ss.insertSheet(name);
+  }
+
+  // Repair a newly-created but still empty sheet, and reject a damaged schema
+  // with a clear error rather than failing later on a zero-width range.
+  if (sheet.getLastRow() === 0 || sheet.getLastColumn() === 0) {
+    sheet.clear();
     sheet.appendRow(headers);
+    return sheet;
+  }
+
+  const existingHeaders = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
+  if (new Set(existingHeaders).size !== existingHeaders.length ||
+      !headers.every((header) => existingHeaders.includes(header))) {
+    throw new BridgeError_("schema_error");
   }
   return sheet;
 }
