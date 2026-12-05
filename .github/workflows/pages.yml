@@ -39,6 +39,14 @@ jobs:
           const content = "window.APP_CONFIG = Object.freeze(" + JSON.stringify(config) + ");" + String.fromCharCode(10);
           fs.writeFileSync("pwa/config.js", content, { encoding: "utf8" });
           NODE
+      - name: Check JavaScript and GAS syntax
+        run: |
+          node --input-type=module --check < pwa/app.js
+          node --input-type=module --check < pwa/realtime.js
+          node --input-type=module --check < pwa/crypto.js
+          node --input-type=module --check < pwa/store.js
+          cp gas/Code.gs /tmp/Code.js
+          node --check /tmp/Code.js
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
