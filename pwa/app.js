@@ -395,7 +395,7 @@ async function updatePushSettingsUI() {
 
   const enable = query("#enablePushButton");
   const disable = query("#disablePushButton");
-  if (enable) enable.disabled = !supported || (isAppleMobile && !standalone) || enabled;
+  if (enable) enable.disabled = !supported || (isAppleMobile && !standalone) || (enabled && permission === "granted");
   if (disable) disable.disabled = !enabled;
 }
 
