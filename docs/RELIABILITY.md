@@ -36,3 +36,14 @@ Record only operational, non-content metadata: connection state, event type, att
 - reply TTL: 10 minutes
 
 Passing static tests does not prove physical-device behavior, GAS deployment configuration, CORS operation, or third-party notification RemoteInput compatibility. Those checks remain required for a stable release.
+
+
+## v1.6.0 release gate additions
+
+- Android 13: start foreground service with notification permission granted and denied; stop from Activity; kill/restart process; verify START_STICKY and notification listener rebind.
+- Android: validate Ably connected, disconnected, suspended, failed and closed reasons and token renewal; publish synthetic notification only while connected.
+- PWA: open tab realtime delivery without notification permission; activate Web Push from a user gesture on iPad Home Screen app; confirm permission state, Ably device registration and channel subscription.
+- PWA: close/force-quit web app and verify Web Push delivery; turn notifications off in iPad Settings and ensure the UI reports permission denied.
+- Push: verify Ably dashboard Push rule matches bridge.<UUID>.notifications; current naming requires a * match expression, not bridge:*.
+- Privacy: verify OS notification preview visibility when PWA is password-locked; Web Push must be disabled to avoid title/body in OS notifications.
+- Verify notification payload schema in Ably push delivery logs. A push registration alone is not proof of channel subscription or push delivery.
