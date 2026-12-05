@@ -155,7 +155,7 @@ class MainActivity : Activity() {
                                 "pending_approval" -> {
                                     pendingPairingId = response.optString("pairingId")
                                     val webDeviceId = response.optString("pwaDeviceId")
-                                    pairingView.text = "ペアリングID: $pendingPairingId\nWeb端末ID: $webDeviceId\\nPWA画面に表示された端末IDと一致することを確認してから承認してください。"
+                                    pairingView.text = "ペアリングID: $pendingPairingId\nWeb端末ID: $webDeviceId\nPWA画面に表示された端末IDと一致することを確認してから承認してください。"
                                     statusView.text = "Web端末からペアリング要求が届きました。端末IDを照合してください。"
                                     approveButton.visibility = View.VISIBLE
                                 }
