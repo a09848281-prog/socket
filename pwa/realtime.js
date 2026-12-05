@@ -87,13 +87,50 @@ export class RealtimeBridge {
     this.commands = this.client.channels.get(namespace + ".commands");
     this.acks = this.client.channels.get(namespace + ".acks");
 
-    this.notifications.subscribe((message) => {
+    const watchChannel = (label, channel) => {
+      channel.on((change) => {
+        const reason = change.reason?.message || change.reason?.code || "";
+        this.onState?.({
+          current: label + "_" + String(change.current),
+          reason: reason ? String(reason) : ""
+        });
+      });
+    };
+    watchChannel("notifications", this.notifications);
+    watchChannel("commands", this.commands);
+    watchChannel("acks", this.acks);
+
+    // In Ably JS SDK v2, subscribe() returns a Promise for the channel attach.
+    // Observe every promise: an attach/capability failure must never become an
+    // unhandled rejection or be confused with the Realtime connection state.
+    const observeSubscription = (label, channel, listener) => {
+      try {
+        Promise.resolve(channel.subscribe(listener)).then(() => {
+          this.onState?.({ current: label + "_attached", reason: "" });
+        }).catch((error) => {
+          this.onState?.({
+            current: label + "_attach_failed",
+            reason: error?.message || String(error)
+          });
+        });
+      } catch (error) {
+        this.onState?.({
+          current: label + "_attach_failed",
+          reason: error?.message || String(error)
+        });
+      }
+    };
+
+    observeSubscription("notifications", this.notifications, (message) => {
       Promise.resolve(this.onEvent?.(message.data)).catch((error) => {
         this.onState?.({ current: "event_save_error", reason: error.message });
       });
     });
-    this.acks.subscribe((message) => {
+    observeSubscription("acks", this.acks, (message) => {
       if (message.name === "reply.result") this.onReplyResult?.(message.data);
+    });
+    observeSubscription("commands", this.commands, (message) => {
+      // PWA publishes commands; it does not need to receive command-channel events.
     });
 
     // Ably reconnects automatically from disconnected/suspended states.
