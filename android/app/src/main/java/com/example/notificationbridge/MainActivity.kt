@@ -40,6 +40,7 @@ class MainActivity : Activity() {
     private var pendingPairingId: String? = null
     private var pendingForegroundStart = false
     private var pollTask: Runnable? = null
+    private var diagnosticTask: Runnable? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -149,6 +150,28 @@ class MainActivity : Activity() {
         updatePermissionStatus()
         connectionView.text = "Ably: " + BridgeRuntime.diagnosticText() +
             if (RelayForegroundService.isRunning) "（常駐中）" else "（常駐停止中）"
+        startDiagnosticRefresh()
+    }
+
+    override fun onPause() {
+        diagnosticTask?.let(handler::removeCallbacks)
+        diagnosticTask = null
+        super.onPause()
+    }
+
+    private fun startDiagnosticRefresh() {
+        diagnosticTask?.let(handler::removeCallbacks)
+        val task = object : Runnable {
+            override fun run() {
+                if (!isFinishing && this@MainActivity::connectionView.isInitialized) {
+                    connectionView.text = "Ably: " + BridgeRuntime.diagnosticText() +
+                        if (RelayForegroundService.isRunning) "（常駐中）" else "（常駐停止中）"
+                    handler.postDelayed(this, 2000)
+                }
+            }
+        }
+        diagnosticTask = task
+        handler.post(task)
     }
 
     override fun onRequestPermissionsResult(
