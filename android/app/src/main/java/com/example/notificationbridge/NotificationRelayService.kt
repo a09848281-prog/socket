@@ -66,9 +66,9 @@ class NotificationRelayService : NotificationListenerService() {
             .put("type", "notification.created")
             .put("notificationKey", sbn.key)
             .put("packageName", sbn.packageName)
-            .put("appName", appName)
-            .put("title", extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty())
-            .put("body", body.toString())
+            .put("appName", appName.take(MAX_APP_NAME_CHARS))
+            .put("title", extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty().take(MAX_TITLE_CHARS))
+            .put("body", body.toString().take(MAX_BODY_CHARS))
             .put("hasReplyAction", hasReplyAction)
             .put("createdAt", revision / 1000L)
             .put("revision", revision)
@@ -148,6 +148,9 @@ class NotificationRelayService : NotificationListenerService() {
 
     companion object {
         private const val MAX_REPLY_CHARS = 4000
+        private const val MAX_APP_NAME_CHARS = 128
+        private const val MAX_TITLE_CHARS = 2000
+        private const val MAX_BODY_CHARS = 8000
         private val revisions = AtomicLong(System.currentTimeMillis() * 1000L)
 
         @Volatile
