@@ -184,6 +184,7 @@ query("#unlockButton").addEventListener("click", async () => {
     const salt = await ensureSalt();
     key = await deriveKey(query("#password").value, salt);
     const deviceId = await loadOrCreateIdentity();
+    query("#deviceIdentity").textContent = "このPWAの端末ID: " + deviceId;
     app.classList.remove("hidden");
     query("#unlock").classList.add("hidden");
     state.textContent = "ロック解除済み";
