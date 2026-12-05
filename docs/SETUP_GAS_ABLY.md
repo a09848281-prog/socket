@@ -1,92 +1,166 @@
-# GAS と Ably の設定手順
+# セットアップ手順（GAS・Sheets・Ably・Android・PWA）
 
-この手順を完了するまでは、実運用を開始しないでください。API キー、端末資格情報、通知本文、返信本文を GitHub に保存してはいけません。
+この手順は fix/setup-and-runtime-stability ブランチの実装に対応します。順番どおり設定してください。Ably の秘密鍵を GitHub、Android、PWA に置いてはいけません。
 
-## 1. Ably を作成する
+## 全体の流れ
 
-1. [Ably dashboard](https://ably.com/) でアプリを 1 つ作成します。
-2. API key を 1 つ作成します。これは GAS 専用です。
-3. キーにはトークン発行に必要な権限だけを与えます。端末側の権限はこのキーではなく、GAS が発行する短命トークンで絞り込みます。
-4. キー全体（appId.keyId:keySecret）をコピーし、安全な場所に一時保管します。PWA、APK、GitHub、QR コード、スクリーンショットへ入れてはいけません。
+1. Ably でアプリと API key を作成
+2. Google スプレッドシートを作成
+3. GAS にコードとスクリプトプロパティを設定
+4. GAS を Web アプリとして公開
+5. GitHub に GAS URL の Repository Variable を登録
+6. GitHub Pages を有効化し、PWA を公開
+7. Android APK をビルドしてインストール
+8. Android と PWA をペアリング
 
-Ably では API キーを持つ信頼済みサーバーが、能力（channel と操作）を限定したトークンをデバイスへ渡す方式が推奨されています。クライアント側へ API キーを置かないでください。
+## 1. Ably の設定
 
-## 2. Google Sheets を準備する
+1. Ably Dashboard にログインします（https://ably.com/）。
+2. アプリを新規作成します。
+3. アプリの API Keys から API key を作成します。
+4. API key は GAS からトークンを発行する用途だけに使います。
+5. GAS がペアごとの限定トークンを作れるよう、サーバー側 API key には対象チャネルの publish / subscribe 権限が必要です。チャンネル名は bridge.<ランダム文字列>.* の形なので、Ably の capability 設定でそのチャネル群を許可してください。
+6. API key 全体（Dashboard が表示する完全な値）を控え、安全な場所に保管します。
 
-1. 新しいスプレッドシートを作り、名前を Notification Bridge Control にします。
-2. URL 内のスプレッドシート ID を控えます。
-3. シートは空でも構いません。初回の GAS 呼び出しで Devices と Pairing が作成されます。
-4. このシートには資格情報のハッシュと端末状態だけが入ります。通知本文・返信本文は書き込みません。
+**禁止：** API key を PWA 設定ファイル、Android の BuildConfig、local.properties、GitHub の通常ファイル、QR コードへ書かないでください。端末には GAS が発行する有効期限 15 分の Ably token だけが渡ります。
 
-## 3. GAS をデプロイする
+## 2. Google スプレッドシートの設定
 
-1. [Apps Script](https://script.google.com/) で「新しいプロジェクト」を作ります。
-2. このリポジトリの gas/Code.gs を貼り付け、gas/appsscript.json の内容をプロジェクト設定のマニフェストへ反映します。
-3. 「プロジェクトの設定」→「スクリプト プロパティ」に次を作成します。
+1. Google Sheets（https://sheets.google.com/）で空白のスプレッドシートを作成します。
+2. 名前を Notification Bridge Control にします。
+3. URL の /d/ と /edit の間にある文字列をスプレッドシート ID として控えます。
+4. シートは空のままで構いません。GAS が初回呼び出し時に Devices と Pairing を自動作成します。
+
+保存されるのは端末ID、資格情報の SHA-256 ハッシュ、ペアリング状態、有効期限、チャネル namespace などです。通知本文や返信本文は Sheets に書き込みません。スプレッドシートの共有相手は自分だけにしてください。
+
+## 3. Google Apps Script（GAS）の設定
+
+1. Google Apps Script（https://script.google.com/）を開き、「新しいプロジェクト」を作成します。
+2. Code.gs の中身を削除して、GitHub の gas/Code.gs の全内容を貼り付けます。
+3. 左側の「プロジェクトの設定」を開き、「appsscript.json マニフェスト ファイルをエディタで表示する」を有効にします。
+4. 表示された appsscript.json を gas/appsscript.json と同じ内容にします。タイムゾーンは Asia/Tokyo、ランタイムは V8 です。
+5. 「プロジェクトの設定」→「スクリプト プロパティ」に次の2つを登録します。
 
 | プロパティ | 値 |
 |---|---|
-| ABLY_API_KEY | Ably からコピーしたキー全体 |
-| SPREADSHEET_ID | 手順 2 のスプレッドシート ID |
+| ABLY_API_KEY | 手順1で取得した Ably API key 全体 |
+| SPREADSHEET_ID | 手順2で控えたスプレッドシート ID |
 
-4. 「デプロイ」→「新しいデプロイ」→ 種類を「ウェブアプリ」にします。
-5. 実行ユーザーは自分にします。アクセス対象は、Android と GitHub Pages の PWA から到達できる必要があります。公開範囲を広げる場合も、端末資格情報を所持するペア済み端末だけがトークンを得られることを前提にします。
-6. 初回は認可を完了し、/exec URL を取得します。/dev は編集者用テスト URL なので、アプリには使いません。
+6. 保存します。
 
-GAS の Content Service はリダイレクトされるため、HTTP クライアントはリダイレクトに追従する必要があります。GitHub Pages の実ブラウザでトークン取得を必ずテストしてください。CORS が通らない環境では、トークンを JSONP で返してはいけません。JSONP は資格情報を第三者サイトへ露出させ得るため、CORS を明示的に制御できる認証プロキシへ切り替えてください。
+GAS の doGet は稼働確認用 JSON を返します。まだデプロイしていない場合は次の手順に進みます。
 
-## 4. ペアリング時に生成する値
+## 4. GAS を Web アプリとしてデプロイ
 
-Android と PWA は各自の端末内で暗号学的乱数を生成します。端末資格情報は平文のまま Sheet に送らず、サーバーへは SHA-256 ハッシュだけを送ります。
+1. 右上の「デプロイ」→「新しいデプロイ」を選択します。
+2. 種類を「ウェブアプリ」にします。
+3. 実行ユーザーは「自分」にします。
+4. アクセスできるユーザーは、GitHub Pages の iPad Safari と Android アプリからアクセス可能な設定にします。通常は「全員（Anyone）」が必要です。
+5. 「デプロイ」を押して、Google の認可を完了します。
+6. 表示された URL の末尾が /exec であることを確認し、その URL をコピーします。/dev URL は使いません。
 
-| 値 | 生成元 | 用途 |
-|---|---|---|
-| pairingId | Android | 128 bit 以上の URL-safe ID |
-| code | Android | 表示する 8 桁コード。QR にはこれと pairingId だけ |
-| approvalSecret | Android | QR へ入れない。Android の物理的な承認で送る |
-| androidCredential | Android | 256 bit。安全な端末ストレージに保存 |
-| pwaCredential | PWA | 256 bit。ロック鍵で暗号化して IndexedDB に保存 |
+GAS を後から修正した場合は、保存だけでなく「デプロイを管理」から新しいバージョンへ更新してください。
 
-呼び出し順は次のとおりです。
+### GAS の簡易確認
 
-1. Android → pairing.create（code、approvalSecret、androidCredential は SHA-256 にして送信）
-2. PWA → pairing.request（QR の pairingId + code、pwaCredential の SHA-256）
-3. Android の画面に PWA の要求を示し、ユーザーが確認してから Android → pairing.approve
-4. PWA → pairing.status（pwaCredential を提示）
-5. 両端末 → token.issue（deviceId と credential を TLS 経由で提示）
+ブラウザで /exec URL を開き、次のような JSON が表示されることを確認します。
 
-Android は承認前に、表示されたペアリング ID が自分の PWA の画面と一致することを確認してください。
+> {"ok":true,"service":"notification-bridge","version":2}
 
-## 5. Ably のチャンネルと権限
+これは GET の稼働確認です。Sheets と Ably の接続や、PWA からの POST が成功したことまでは意味しません。
 
-GAS は承認時にランダムな namespace を生成します。例えば bridge.0123...abcd です。固定の端末名やメールアドレスをチャンネル名に使いません。
+## 5. GitHub の設定（GAS URL はここに一度だけ登録）
 
-| 端末 | publish | subscribe |
-|---|---|---|
-| Android | notifications, acks, sync | notifications, commands, acks, sync |
-| PWA | commands, acks, sync | notifications, acks, sync |
+1. socket リポジトリ（https://github.com/a09848281-prog/socket）を開きます。
+2. 「Settings」→「Secrets and variables」→「Actions」→「Variables」を開きます。
+3. 「New repository variable」を押します。
+4. Name に GAS_API_URL、Value に手順4の /exec URL を入力して保存します。
 
-token.issue は 15 分のトークンを返します。Ably SDK は authCallback を使うと期限前にトークンを更新できます。トークンを一度だけ固定して接続しないでください。
+これは API key や秘密鍵ではなく接続先 URL です。同じ変数を PWA 公開ワークフローと Android APK ビルドワークフローが読み取ります。利用者が PWA の画面で GAS URL を入力することはありません。
 
-## 6. PWA と Android の設定
+## 6. GitHub Pages の設定と PWA 公開
 
-PWA の pwa/config.example.js を config.js として配備し、gasApiUrl に /exec URL を設定します。これは秘密値ではありません。
+1. リポジトリの「Settings」→「Pages」を開きます。
+2. Build and deployment の Source を GitHub Actions に設定します。
+3. fix/setup-and-runtime-stability の変更を main に取り込んだ後、pwa/ または Pages workflow が更新されると公開ワークフローが動きます。
+4. 「Actions」→「Deploy PWA to GitHub Pages」の最新実行が成功することを確認します。
+5. ワークフローが作った HTTPS の Pages URL を開きます。
 
-Android はビルド構成（ローカルの local.properties または CI のシークレット）へ同じ URL を設定します。APK やソースへ Ably API key を追加してはいけません。
+Pages workflow は Repository Variable GAS_API_URL から pwa/config.js を自動生成します。config.js は生成物で、GitHub へコミットしません。pwa/config.example.js はローカル確認用のサンプルです。
 
-## 7. リリース前テスト
+初回に Pages を有効にしていないと actions/configure-pages で失敗します。先に手順6-2を行ってください。
 
-- GAS の health をブラウザで開き、JSON が返ること
-- 期限切れまたは使用済みコードが拒否されること
-- 誤った credential で token.issue が失敗すること
-- 15 分を越えた接続でトークン更新後も通知が届くこと
-- Android の物理承認なしでは PWA が namespace を得られないこと
-- Wi-Fi 切断・復帰でイベントが二重表示も欠落もしないこと
+## 7. Android APK のビルドとインストール
 
-## 参照
+### GitHub Actions から取得する方法（簡単）
 
-- [Ably Token auth](https://ably.com/docs/auth/token?lang=javascript)
-- [Ably TokenRequest specification](https://ably.com/docs/api/token-request-spec)
-- [Apps Script web apps](https://developers.google.com/apps-script/guides/web)
-- [Apps Script PropertiesService](https://developers.google.com/apps-script/reference/properties/properties-service)
-- [Apps Script LockService](https://developers.google.com/apps-script/reference/lock/lock-service)
+1. リポジトリの「Actions」を開きます。
+2. 「Build Android APK」の最新の成功した実行を選びます。
+3. Artifacts から notification-bridge-debug-apk をダウンロードします。
+4. ZIP を展開して app-debug.apk を Android スマートフォンへ移します。
+5. Android の設定で、必要に応じてこの APK のインストールを許可してインストールします。
+
+Android workflow は安定版の Android SDK API 36 を使います。Android workflow も Repository Variable GAS_API_URL を読み込みます。未登録の場合はコンパイル確認用 APK を警告付きで作成しますが、接続先が空なのでペアリングはできません。実際に使う APK を作る前に必ず変数を登録し、Actions を再実行してください。
+
+### Android Studio でローカルビルドする方法
+
+1. Android Studio でリポジトリ内の android/ フォルダを開きます。
+2. Android Studio が作成した android/local.properties を開きます。
+3. 既にある sdk.dir=... は消さず、次の行を追加します。
+
+> GAS_API_URL=https://script.google.com/macros/s/あなたのデプロイID/exec
+
+4. Gradle Sync を行い、Build → Build APK(s) を実行します。
+
+local.properties は Git 管理対象外です。Ably API key はここにも入れません。
+
+## 8. Android と PWA の初回ペアリング
+
+1. Android アプリを開き、「通知へのアクセスを設定」を押します。
+2. Android の「通知へのアクセス」で Notification Bridge を許可し、アプリへ戻ります。
+3. Android アプリで「ペアリングを開始」を押します。
+4. Android 画面に表示されたペアリング ID と8桁コードを控えます。有効期限は10分です。
+5. iPad の Safari で GitHub Pages URL を開きます。
+6. PWA のロック用パスワードを8文字以上で決めて入力し、ロックを解除します。
+7. Android に表示されたペアリング ID と8桁コードをPWAへ入力し、「ペアリング要求を送る」を押します。
+8. PWA に表示された「このPWAの端末ID」と、Android に表示された「Web端末ID」が一致していることを確認します。
+9. 一致している場合だけ、Android で「このWeb端末を承認する」を押します。
+10. 両方の画面で接続状態を確認します。
+
+ペアリングコードは一度限りの短期コードとして扱い、他人へ送らないでください。身に覚えのない要求は承認せず、コードの期限切れ後に新しく発行してください。
+
+## 9. 動作確認
+
+最初は個人情報を含まないテスト通知で確認します。
+
+- Android から PWA へ通知タイトル・本文が表示される
+- Android 側のネットワークを一時切断して復帰すると通知が再送される
+- PWA 側をロックすると通知本文が画面に表示されない
+- PWA の返信欄は、元通知に RemoteInput がある場合だけ表示される
+- 返信後、Android 側で対象通知のネイティブ返信が実行される
+- 返信先通知が既に消えている場合は notification_missing 等の結果になり、アプリがクラッシュしない
+
+## 10. よくあるエラー
+
+| 症状 | 確認点 |
+|---|---|
+| server_misconfigured | GAS Script Properties の ABLY_API_KEY / SPREADSHEET_ID |
+| token_unavailable | Ably API key、キーの capability、Ably の利用状態 |
+| device_not_found | ペアリング承認が完了しているか |
+| authentication_failed | 古い PWA データや端末資格情報を使っていないか |
+| PWAで GAS 接続エラー | Repository Variable、/exec URL、Apps Script の公開範囲、Safari のネットワーク/CORS |
+| Pages workflow が失敗 | Settings → Pages の Source が GitHub Actions か、GAS_API_URL が登録済みか |
+| APK workflow が失敗 | Android SDK API 36、Gradle / Kotlin / AGP のビルドログ |
+
+Apps Script の Content Service はリダイレクトします。PWA の実ブラウザから POST が成功することを確認してください。CORS エラーを回避するために no-cors を使ったり、資格情報・トークンを JSONP で返したりしないでください。CORS が通らない場合は、資格情報を安全に検証できる CORS 対応の認証 API が別途必要です。
+
+## セキュリティと制限
+
+- Ably API key は GAS の Script Properties にだけ保存します。
+- Sheets は本人の Google アカウントだけに共有します。
+- Android の資格情報と outbox の通知本文は Android Keystore 鍵で暗号化します。
+- PWA の資格情報と通知本文はパスワード由来 AES-GCM 鍵で IndexedDB に暗号化保存します。PWA パスワードを忘れると、その端末の暗号化データを復元できません。
+- iPad Safari / PWA がバックグラウンドで休止・終了すると Ably 接続も止まる可能性があります。FCM / APNs のプッシュ通知は使っておらず、即時配信の保証はありません。
+- Android の RemoteInput がない通知は、PWA から返信できません。
+
+セットアップ完了後も docs/BUG_AUDIT.md と docs/RELIABILITY.md の確認を行ってください。

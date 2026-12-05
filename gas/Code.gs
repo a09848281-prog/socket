@@ -1,40 +1,41 @@
 /**
  * Android Notification Bridge - GAS authority.
- *
- * Required Script Properties:
- *   ABLY_API_KEY       appId.keyId:keySecret (never put in GitHub, APK, or PWA)
- *   SPREADSHEET_ID     Sheet containing Devices and Pairing tabs
- *
- * The Android and PWA each generate their own 256-bit credential locally and send
- * only SHA-256 hashes during pairing. Plain credentials are never stored in Sheets.
+ * Store only credential hashes and pairing metadata in Sheets.
  */
 const PAIRING_TTL_MS = 10 * 60 * 1000;
 const TOKEN_TTL_MS = 15 * 60 * 1000;
 const MAX_BODY_BYTES = 16 * 1024;
 
 function doGet() {
-  return json_({ ok: true, service: "notification-bridge", version: 1 });
+  return json_({ ok: true, service: "notification-bridge", version: 2 });
 }
 
 function doPost(e) {
   try {
-    const text = String((e.postData && e.postData.contents) || "");
-    if (!text || text.length > MAX_BODY_BYTES) throw new BridgeError_("invalid_request");
-    const request = JSON.parse(text);
+    const body = String((e && e.postData && e.postData.contents) || "");
+    if (!body || body.length > MAX_BODY_BYTES) throw new BridgeError_("invalid_request");
+    const request = JSON.parse(body);
     if (!request || typeof request.action !== "string") throw new BridgeError_("invalid_request");
-    return withLock_(() => dispatch_(request));
+
+    // Do not hold the global spreadsheet lock during the outbound Ably HTTP request.
+    const unlockedActions = ["health", "token.issue", "pairing.pending"];
+    return unlockedActions.includes(request.action)
+      ? dispatch_(request)
+      : withLock_(() => dispatch_(request));
   } catch (error) {
     const code = error instanceof BridgeError_ ? error.code : "internal_error";
-    console.error("bridge_error", code, String(error));
-    return json_({ ok: false, code: code });
+    // Never log request bodies, credentials, notification content, or tokens.
+    console.error("bridge_error", code);
+    return json_({ ok: false, code });
   }
 }
 
 function dispatch_(r) {
   switch (r.action) {
-    case "health": return json_({ ok: true, service: "notification-bridge" });
+    case "health": return json_({ ok: true, service: "notification-bridge", version: 2 });
     case "pairing.create": return createPairing_(r);
     case "pairing.request": return requestPairing_(r);
+    case "pairing.pending": return pendingPairing_(r);
     case "pairing.approve": return approvePairing_(r);
     case "pairing.status": return pairingStatus_(r);
     case "token.issue": return issueToken_(r);
@@ -45,12 +46,19 @@ function dispatch_(r) {
 
 function createPairing_(r) {
   requireStrings_(r, ["pairingId", "androidDeviceId", "codeHash", "approvalSecretHash", "androidCredentialHash"]);
-  assertId_(r.pairingId); assertId_(r.androidDeviceId);
-  const pairing = pairingSheet_();
+  assertId_(r.pairingId);
+  assertId_(r.androidDeviceId);
+  rateLimit_("paircreate:" + r.androidDeviceId, 5, 60);
+  assertHash_(r.codeHash);
+  assertHash_(r.approvalSecretHash);
+  assertHash_(r.androidCredentialHash);
+
+  const sheet = pairingSheet_();
   const now = Date.now();
-  expirePairings_(pairing, now);
-  if (findRow_(pairing, "pairingId", r.pairingId)) throw new BridgeError_("pairing_exists");
-  pairing.appendRow([
+  expirePairings_(sheet, now);
+  if (findRow_(sheet, "pairingId", r.pairingId)) throw new BridgeError_("pairing_exists");
+
+  sheet.appendRow([
     r.pairingId, r.androidDeviceId, r.codeHash, r.approvalSecretHash,
     r.androidCredentialHash, "", "", "", "created", now + PAIRING_TTL_MS, "", now
   ]);
@@ -59,73 +67,123 @@ function createPairing_(r) {
 
 function requestPairing_(r) {
   requireStrings_(r, ["pairingId", "code", "pwaDeviceId", "pwaCredentialHash"]);
-  assertId_(r.pairingId); assertId_(r.pwaDeviceId);
+  assertId_(r.pairingId);
+  assertId_(r.pwaDeviceId);
+  rateLimit_("pairrequest:" + r.pairingId, 8, 60);
+  assertHash_(r.pwaCredentialHash);
+
   const sheet = pairingSheet_();
   const row = findRow_(sheet, "pairingId", r.pairingId);
   if (!row) throw new BridgeError_("pairing_not_found");
-  const p = rowToObject_(sheet, row);
-  if (p.status !== "created") throw new BridgeError_("pairing_unavailable");
-  if (Number(p.expiresAt) < Date.now()) throw new BridgeError_("pairing_expired");
-  if (!constantTimeEqual_(sha256_(r.code), p.codeHash)) throw new BridgeError_("pairing_invalid");
+  const pairing = rowToObject_(sheet, row);
+  if (pairing.status !== "created") throw new BridgeError_("pairing_unavailable");
+  if (Number(pairing.expiresAt) < Date.now()) throw new BridgeError_("pairing_expired");
+  if (!constantTimeEqual_(sha256_(r.code), pairing.codeHash)) throw new BridgeError_("pairing_invalid");
+
   sheet.getRange(row, headerIndex_(sheet, "pwaDeviceId")).setValue(r.pwaDeviceId);
   sheet.getRange(row, headerIndex_(sheet, "pwaCredentialHash")).setValue(r.pwaCredentialHash);
   sheet.getRange(row, headerIndex_(sheet, "status")).setValue("pending_approval");
   return json_({ ok: true, status: "pending_approval" });
 }
 
+function pendingPairing_(r) {
+  requireStrings_(r, ["androidDeviceId", "androidCredential"]);
+  assertId_(r.androidDeviceId);
+  const sheet = pairingSheet_();
+  const expectedHash = sha256_(r.androidCredential);
+  for (let row = sheet.getLastRow(); row >= 2; row--) {
+    const p = rowToObject_(sheet, row);
+    if (String(p.androidDeviceId) !== r.androidDeviceId) continue;
+    if (!constantTimeEqual_(expectedHash, String(p.androidCredentialHash))) continue;
+    if (Number(p.expiresAt) < Date.now() && p.status !== "approved") {
+      return json_({ ok: true, status: "expired" });
+    }
+    if (p.status === "approved") {
+      const d = device_(p.androidDeviceId);
+      return json_({ ok: true, status: "approved", namespace: d.namespace });
+    }
+    return json_({
+      ok: true,
+      status: p.status,
+      pairingId: p.pairingId,
+      pwaDeviceId: p.pwaDeviceId || ""
+    });
+  }
+  throw new BridgeError_("pairing_not_found");
+}
+
 function approvePairing_(r) {
   requireStrings_(r, ["pairingId", "approvalSecret"]);
+  assertId_(r.pairingId);
   const sheet = pairingSheet_();
   const row = findRow_(sheet, "pairingId", r.pairingId);
   if (!row) throw new BridgeError_("pairing_not_found");
   const p = rowToObject_(sheet, row);
-  if (p.status !== "pending_approval" || Number(p.expiresAt) < Date.now()) throw new BridgeError_("pairing_unavailable");
-  if (!constantTimeEqual_(sha256_(r.approvalSecret), p.approvalSecretHash)) throw new BridgeError_("approval_denied");
+  if (p.status !== "pending_approval" || Number(p.expiresAt) < Date.now()) {
+    throw new BridgeError_("pairing_unavailable");
+  }
+  if (!constantTimeEqual_(sha256_(r.approvalSecret), p.approvalSecretHash)) {
+    throw new BridgeError_("approval_denied");
+  }
 
   const namespace = "bridge." + Utilities.getUuid().replace(/-/g, "");
   upsertDevice_(p.androidDeviceId, "android", p.androidCredentialHash, namespace);
   upsertDevice_(p.pwaDeviceId, "pwa", p.pwaCredentialHash, namespace);
   sheet.getRange(row, headerIndex_(sheet, "status")).setValue("approved");
+  sheet.getRange(row, headerIndex_(sheet, "namespace")).setValue(namespace);
   sheet.getRange(row, headerIndex_(sheet, "usedAt")).setValue(Date.now());
-  return json_({ ok: true, namespace: namespace });
+  return json_({ ok: true, namespace });
 }
 
 function pairingStatus_(r) {
   requireStrings_(r, ["pairingId", "pwaCredential"]);
+  assertId_(r.pairingId);
   const sheet = pairingSheet_();
   const row = findRow_(sheet, "pairingId", r.pairingId);
   if (!row) throw new BridgeError_("pairing_not_found");
   const p = rowToObject_(sheet, row);
-  if (!constantTimeEqual_(sha256_(r.pwaCredential), p.pwaCredentialHash)) throw new BridgeError_("pairing_invalid");
-  if (p.status === "approved") return json_({ ok: true, status: "approved", namespace: device_(p.pwaDeviceId).namespace });
+  if (!constantTimeEqual_(sha256_(r.pwaCredential), String(p.pwaCredentialHash))) {
+    throw new BridgeError_("pairing_invalid");
+  }
+  if (Number(p.expiresAt) < Date.now() && p.status !== "approved") {
+    throw new BridgeError_("pairing_expired");
+  }
+  if (p.status === "approved") return json_({ ok: true, status: "approved", namespace: p.namespace });
   return json_({ ok: true, status: p.status });
 }
 
 function issueToken_(r) {
   requireStrings_(r, ["deviceId", "credential"]);
-  const d = device_(r.deviceId);
-  if (d.status !== "active") throw new BridgeError_("device_revoked");
-  if (!constantTimeEqual_(sha256_(r.credential), d.credentialHash)) throw new BridgeError_("authentication_failed");
+  assertId_(r.deviceId);
+  const device = device_(r.deviceId);
+  if (device.status !== "active") throw new BridgeError_("device_revoked");
+  if (!constantTimeEqual_(sha256_(r.credential), String(device.credentialHash))) {
+    throw new BridgeError_("authentication_failed");
+  }
   rateLimit_("token:" + r.deviceId, 20, 60);
-  const capability = capabilityFor_(d.role, d.namespace);
-  const token = requestAblyToken_(d.deviceId, capability);
+  const capability = capabilityFor_(device.role, device.namespace);
+  const token = requestAblyToken_(device.deviceId, capability);
   return json_({ ok: true, token: token.token, expires: token.expires, capability: token.capability });
 }
 
 function revokeDevice_(r) {
   requireStrings_(r, ["deviceId", "credential"]);
-  const d = device_(r.deviceId);
-  if (!constantTimeEqual_(sha256_(r.credential), d.credentialHash)) throw new BridgeError_("authentication_failed");
+  assertId_(r.deviceId);
+  const device = device_(r.deviceId);
+  if (!constantTimeEqual_(sha256_(r.credential), String(device.credentialHash))) {
+    throw new BridgeError_("authentication_failed");
+  }
   const sheet = devicesSheet_();
-  sheet.getRange(d.row, headerIndex_(sheet, "status")).setValue("revoked");
+  sheet.getRange(device.row, headerIndex_(sheet, "status")).setValue("revoked");
+  sheet.getRange(device.row, headerIndex_(sheet, "revokedAt")).setValue(Date.now());
   return json_({ ok: true });
 }
 
-function capabilityFor_(role, ns) {
-  const notifications = ns + ".notifications";
-  const commands = ns + ".commands";
-  const acks = ns + ".acks";
-  const sync = ns + ".sync";
+function capabilityFor_(role, namespace) {
+  const notifications = namespace + ".notifications";
+  const commands = namespace + ".commands";
+  const acks = namespace + ".acks";
+  const sync = namespace + ".sync";
   if (role === "android") return JSON.stringify({
     [notifications]: ["publish", "subscribe"],
     [commands]: ["subscribe"],
@@ -144,20 +202,27 @@ function capabilityFor_(role, ns) {
 function requestAblyToken_(clientId, capability) {
   const apiKey = requiredProperty_("ABLY_API_KEY");
   const split = apiKey.split(":");
-  if (split.length !== 2) throw new BridgeError_("server_misconfigured");
-  const keyName = split[0], keySecret = split[1];
+  if (split.length !== 2 || !split[0] || !split[1]) throw new BridgeError_("server_misconfigured");
+  const keyName = split[0];
+  const keySecret = split[1];
   const response = UrlFetchApp.fetch(
     "https://rest.ably.io/keys/" + encodeURIComponent(keyName) + "/requestToken",
     {
       method: "post",
       contentType: "application/json",
       headers: { Authorization: "Basic " + Utilities.base64Encode(keyName + ":" + keySecret) },
-      payload: JSON.stringify({ keyName: keyName, clientId: clientId, ttl: TOKEN_TTL_MS, capability: capability }),
+      payload: JSON.stringify({
+        keyName,
+        clientId,
+        ttl: TOKEN_TTL_MS,
+        capability
+      }),
       muteHttpExceptions: true
     }
   );
-  if (response.getResponseCode() !== 201 && response.getResponseCode() !== 200) {
-    console.error("ably_token_error", response.getResponseCode());
+  const status = response.getResponseCode();
+  if (status !== 201 && status !== 200) {
+    console.error("ably_token_error", status);
     throw new BridgeError_("token_unavailable");
   }
   const body = JSON.parse(response.getContentText());
@@ -174,56 +239,135 @@ function upsertDevice_(deviceId, role, credentialHash, namespace) {
 }
 
 function device_(deviceId) {
-  const sheet = devicesSheet_(), row = findRow_(sheet, "deviceId", deviceId);
+  const sheet = devicesSheet_();
+  const row = findRow_(sheet, "deviceId", deviceId);
   if (!row) throw new BridgeError_("device_not_found");
-  const result = rowToObject_(sheet, row); result.row = row; return result;
+  const result = rowToObject_(sheet, row);
+  result.row = row;
+  return result;
 }
 
-function pairingSheet_() { return sheet_("Pairing", ["pairingId","androidDeviceId","codeHash","approvalSecretHash","androidCredentialHash","pwaDeviceId","pwaCredentialHash","namespace","status","expiresAt","usedAt","createdAt"]); }
-function devicesSheet_() { return sheet_("Devices", ["deviceId","role","credentialHash","namespace","status","pairedAt","revokedAt"]); }
+function pairingSheet_() {
+  return sheet_("Pairing", [
+    "pairingId", "androidDeviceId", "codeHash", "approvalSecretHash",
+    "androidCredentialHash", "pwaDeviceId", "pwaCredentialHash", "namespace",
+    "status", "expiresAt", "usedAt", "createdAt"
+  ]);
+}
+
+function devicesSheet_() {
+  return sheet_("Devices", [
+    "deviceId", "role", "credentialHash", "namespace", "status", "pairedAt", "revokedAt"
+  ]);
+}
+
 function sheet_(name, headers) {
   const ss = SpreadsheetApp.openById(requiredProperty_("SPREADSHEET_ID"));
   let sheet = ss.getSheetByName(name);
-  if (!sheet) { sheet = ss.insertSheet(name); sheet.appendRow(headers); }
+  if (!sheet) {
+    sheet = ss.insertSheet(name);
+    sheet.appendRow(headers);
+  }
   return sheet;
 }
+
 function findRow_(sheet, header, value) {
   const col = headerIndex_(sheet, header);
   if (sheet.getLastRow() < 2) return 0;
   const values = sheet.getRange(2, col, sheet.getLastRow() - 1, 1).getValues();
-  const i = values.findIndex(row => String(row[0]) === String(value));
-  return i < 0 ? 0 : i + 2;
+  const index = values.findIndex((row) => String(row[0]) === String(value));
+  return index < 0 ? 0 : index + 2;
 }
+
 function rowToObject_(sheet, row) {
   const headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
   const values = sheet.getRange(row, 1, 1, headers.length).getValues()[0];
-  return Object.fromEntries(headers.map((h, i) => [h, values[i]]));
+  return Object.fromEntries(headers.map((header, index) => [header, values[index]]));
 }
+
 function headerIndex_(sheet, header) {
   const headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
-  const i = headers.indexOf(header); if (i < 0) throw new BridgeError_("schema_error"); return i + 1;
+  const index = headers.indexOf(header);
+  if (index < 0) throw new BridgeError_("schema_error");
+  return index + 1;
 }
+
 function expirePairings_(sheet, now) {
-  const statusCol = headerIndex_(sheet, "status"), expiryCol = headerIndex_(sheet, "expiresAt");
+  const statusColumn = headerIndex_(sheet, "status");
+  const expiryColumn = headerIndex_(sheet, "expiresAt");
   for (let row = 2; row <= sheet.getLastRow(); row++) {
-    if (sheet.getRange(row, statusCol).getValue() === "created" && Number(sheet.getRange(row, expiryCol).getValue()) < now) sheet.getRange(row, statusCol).setValue("expired");
+    if (sheet.getRange(row, statusColumn).getValue() === "created" &&
+        Number(sheet.getRange(row, expiryColumn).getValue()) < now) {
+      sheet.getRange(row, statusColumn).setValue("expired");
+    }
   }
 }
+
 function rateLimit_(key, limit, seconds) {
-  const cache = CacheService.getScriptCache(), count = Number(cache.get(key) || "0") + 1;
+  // Pairing create/request run inside doPost's script lock.
+  // Token issuance uses a cache-based best-effort limit without blocking the Ably request.
+  const cache = CacheService.getScriptCache();
+  const count = Number(cache.get(key) || "0") + 1;
   if (count > limit) throw new BridgeError_("rate_limited");
   cache.put(key, String(count), seconds);
 }
-function withLock_(fn) {
+
+function withLock_(callback) {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(5000)) throw new BridgeError_("busy");
-  try { return fn(); } finally { lock.releaseLock(); }
+  try {
+    return callback();
+  } finally {
+    lock.releaseLock();
+  }
 }
-function sha256_(value) { return Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, value, Utilities.Charset.UTF_8)); }
-function constantTimeEqual_(a, b) { if (a.length !== b.length) return false; let x = 0; for (let i = 0; i < a.length; i++) x |= a.charCodeAt(i) ^ b.charCodeAt(i); return x === 0; }
-function requireStrings_(object, names) { names.forEach(name => { if (typeof object[name] !== "string" || !object[name]) throw new BridgeError_("invalid_request"); }); }
-function assertId_(value) { if (!/^[A-Za-z0-9_-]{16,128}$/.test(value)) throw new BridgeError_("invalid_identifier"); }
-function requiredProperty_(name) { const value = PropertiesService.getScriptProperties().getProperty(name); if (!value) throw new BridgeError_("server_misconfigured"); return value; }
-function json_(payload) { return ContentService.createTextOutput(JSON.stringify(payload)).setMimeType(ContentService.MimeType.JSON); }
-function BridgeError_(code) { this.code = code; this.name = "BridgeError"; }
+
+function sha256_(value) {
+  return Utilities.base64Encode(
+    Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, value, Utilities.Charset.UTF_8)
+  );
+}
+
+function assertHash_(value) {
+  // SHA-256 in standard Base64 has exactly 44 characters and one trailing '='.
+  if (typeof value !== "string" || !/^[A-Za-z0-9+/]{43}=$/.test(value)) {
+    throw new BridgeError_("invalid_hash");
+  }
+}
+
+function constantTimeEqual_(left, right) {
+  if (typeof left !== "string" || typeof right !== "string" || left.length !== right.length) return false;
+  let difference = 0;
+  for (let index = 0; index < left.length; index++) {
+    difference |= left.charCodeAt(index) ^ right.charCodeAt(index);
+  }
+  return difference === 0;
+}
+
+function requireStrings_(object, names) {
+  names.forEach((name) => {
+    if (typeof object[name] !== "string" || !object[name]) throw new BridgeError_("invalid_request");
+  });
+}
+
+function assertId_(value) {
+  if (typeof value !== "string" || !/^[A-Za-z0-9_-]{16,128}$/.test(value)) {
+    throw new BridgeError_("invalid_identifier");
+  }
+}
+
+function requiredProperty_(name) {
+  const value = PropertiesService.getScriptProperties().getProperty(name);
+  if (!value) throw new BridgeError_("server_misconfigured");
+  return value;
+}
+
+function json_(payload) {
+  return ContentService.createTextOutput(JSON.stringify(payload)).setMimeType(ContentService.MimeType.JSON);
+}
+
+function BridgeError_(code) {
+  this.code = code;
+  this.name = "BridgeError";
+}
 BridgeError_.prototype = Object.create(Error.prototype);
