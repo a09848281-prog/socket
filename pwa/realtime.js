@@ -80,6 +80,8 @@ export class RealtimeBridge {
           if (change.current === "connected") finish(null);
           else if (change.current === "failed") {
             finish(new Error(change.reason?.message || "Ably接続に失敗しました"));
+          } else if (change.current === "closed") {
+            finish(new Error("Ably接続が閉じられました"));
           }
         };
         const timeout = setTimeout(() => {
@@ -89,6 +91,8 @@ export class RealtimeBridge {
         if (connection.state === "connected") finish(null);
         else if (connection.state === "failed") {
           finish(new Error(connection.errorReason?.message || "Ably接続に失敗しました"));
+        } else if (connection.state === "closed") {
+          finish(new Error("Ably接続が閉じられました"));
         }
       });
     }
