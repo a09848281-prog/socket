@@ -4,6 +4,7 @@ import android.app.Notification
 import android.app.PendingIntent
 import android.app.RemoteInput
 import android.content.Intent
+import android.content.ComponentName
 import android.os.Build
 import android.os.Bundle
 import android.service.notification.NotificationListenerService
@@ -17,7 +18,11 @@ class NotificationRelayService : NotificationListenerService() {
     override fun onListenerConnected() {
         super.onListenerConnected()
         instance = this
-        BridgeRuntime.start(this)
+        if (SecureStore(this).get("foregroundEnabled") == "true") {
+            BridgeRuntime.start(this)
+        } else {
+            BridgeRuntime.stop()
+        }
 
         // Send a current snapshot after reconnect, including notifications that
         // were posted while the listener process was unavailable.
@@ -27,6 +32,10 @@ class NotificationRelayService : NotificationListenerService() {
     override fun onListenerDisconnected() {
         BridgeRuntime.stop()
         super.onListenerDisconnected()
+        // Ask Android to bind this listener again after a system disconnect.
+        runCatching {
+            requestRebind(ComponentName(this, NotificationRelayService::class.java))
+        }
     }
 
     override fun onDestroy() {
@@ -36,6 +45,8 @@ class NotificationRelayService : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
+        // Do not relay this app's own foreground-service status notification.
+        if (sbn.packageName == packageName) return
         val notification = sbn.notification
         val extras = notification.extras
         val actions = notification.actions.orEmpty()
@@ -71,6 +82,7 @@ class NotificationRelayService : NotificationListenerService() {
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
+        if (sbn.packageName == packageName) return
         val revision = nextRevision()
         val event = JSONObject()
             .put("eventId", UUID.randomUUID().toString())
