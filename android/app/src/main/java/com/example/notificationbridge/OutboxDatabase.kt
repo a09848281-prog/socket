@@ -47,6 +47,18 @@ class OutboxDatabase(context: Context) :
     override fun due(nowEpochMs: Long): List<OutboxRecord> {
         // Failed payloads are operational records, not an archive. Prune them after
         // 30 days so a long-running device does not grow the database forever.
+        val expiredPendingCutoff = nowEpochMs - MAX_PENDING_AGE_MS
+        writableDatabase.update(
+            "outbox",
+            ContentValues().apply {
+                put("status", "failed")
+                put("failureReason", "delivery_window_expired")
+                put("awaitingAck", 0)
+            },
+            "status='pending' AND createdAtEpochMs<?",
+            arrayOf(expiredPendingCutoff.toString())
+        )
+
         val failedCutoff = nowEpochMs - FAILED_RECORD_RETENTION_MS
         writableDatabase.delete(
             "outbox",
@@ -139,6 +151,7 @@ class OutboxDatabase(context: Context) :
     }
 
     private companion object {
+        const val MAX_PENDING_AGE_MS = 7L * 24 * 60 * 60 * 1000
         const val FAILED_RECORD_RETENTION_MS = 30L * 24 * 60 * 60 * 1000
         const val COMMAND_RETENTION_MS = 7L * 24 * 60 * 60 * 1000
     }
