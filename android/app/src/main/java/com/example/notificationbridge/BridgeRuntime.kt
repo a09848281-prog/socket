@@ -4,6 +4,7 @@ import android.content.Context
 import io.ably.lib.realtime.AblyRealtime
 import io.ably.lib.rest.Auth
 import io.ably.lib.types.ClientOptions
+import io.ably.lib.types.Message
 import org.json.JSONObject
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledFuture
@@ -26,6 +27,31 @@ object BridgeRuntime {
     private var reliableOutbox: ReliableOutbox? = null
     private var retryTicker: ScheduledFuture<*>? = null
 
+    @Volatile var connectionState: String = "not_started"
+        private set
+    @Volatile var lastConnectionError: String? = null
+        private set
+
+    fun diagnosticText(): String =
+        if (lastConnectionError.isNullOrBlank()) connectionState
+        else "$connectionState — $lastConnectionError"
+
+    fun enqueueTestNotification(context: Context) {
+        val now = System.currentTimeMillis()
+        val event = JSONObject()
+            .put("eventId", java.util.UUID.randomUUID().toString())
+            .put("type", "notification.created")
+            .put("notificationKey", "test:" + java.util.UUID.randomUUID().toString())
+            .put("packageName", context.packageName)
+            .put("appName", "Notification Bridge テスト")
+            .put("title", "接続テスト通知")
+            .put("body", "AndroidからAbly経由で送信したテスト通知です")
+            .put("hasReplyAction", false)
+            .put("createdAt", now)
+            .put("revision", now * 1000L)
+        enqueue(context, event)
+    }
+
     fun start(service: NotificationRelayService) {
         worker.execute {
             activeService = service
@@ -34,10 +60,24 @@ object BridgeRuntime {
 
             val context = service.applicationContext
             val secureStore = SecureStore(context)
-            val namespace = secureStore.get("namespace") ?: return@execute
-            val deviceId = secureStore.get("androidDeviceId") ?: return@execute
-            val credential = secureStore.get("androidCredential") ?: return@execute
-            if (BuildConfig.GAS_API_URL.isBlank()) return@execute
+            val namespace = secureStore.get("namespace") ?: run {
+                connectionState = "未ペアリング"
+                return@execute
+            }
+            val deviceId = secureStore.get("androidDeviceId") ?: run {
+                connectionState = "Android端末IDなし"
+                return@execute
+            }
+            val credential = secureStore.get("androidCredential") ?: run {
+                connectionState = "Android認証情報なし"
+                return@execute
+            }
+            if (BuildConfig.GAS_API_URL.isBlank()) {
+                connectionState = "GAS_API_URL未設定"
+                return@execute
+            }
+            connectionState = "Ably接続開始"
+            lastConnectionError = null
 
             val store = database ?: OutboxDatabase(context).also { database = it }
             reliableOutbox = reliableOutbox ?: ReliableOutbox(store)
@@ -58,6 +98,14 @@ object BridgeRuntime {
 
                 val client = AblyRealtime(options)
                 realtime = client
+                client.connection.on { change ->
+                    val state = change.current.toString()
+                    connectionState = state
+                    lastConnectionError = change.reason?.message
+                    if (state.equals("connected", ignoreCase = true)) {
+                        worker.execute { flushOutbox() }
+                    }
+                }
                 notificationChannel = client.channels.get("$namespace.notifications")
                 ackChannel = client.channels.get("$namespace.acks")
                 commandChannel = client.channels.get("$namespace.commands")
@@ -91,7 +139,9 @@ object BridgeRuntime {
 
                 startRetryTicker()
                 flushOutbox()
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+                connectionState = "初期化失敗"
+                lastConnectionError = error.message ?: error.javaClass.simpleName
                 closeClient()
                 stopRetryTicker()
             }
@@ -108,6 +158,8 @@ object BridgeRuntime {
             stopRetryTicker()
             closeClient()
             activeService = null
+            connectionState = "停止中"
+            lastConnectionError = null
         }
     }
 
@@ -160,6 +212,8 @@ object BridgeRuntime {
             val store = database ?: return
             val retry = reliableOutbox ?: return
             val secureStore = activeService?.applicationContext?.let(::SecureStore) ?: return
+            // Do not consume retry attempts while Ably is still reconnecting.
+            if (!realtime?.connection?.state.toString().equals("connected", ignoreCase = true)) return
             val now = System.currentTimeMillis()
 
             store.due(now).forEach { record ->
@@ -174,7 +228,29 @@ object BridgeRuntime {
                     }
 
                     val payload = JSONObject(secureStore.decrypt(record.payloadJson))
-                    channel.publish(record.type, payload)
+                    val message = Message(record.type, payload)
+                    if (record.type == "notification.created") {
+                        val appName = payload.optString("appName", "通知")
+                        val rawTitle = payload.optString("title")
+                        val pushTitle = (if (rawTitle.isBlank()) appName else "$appName: $rawTitle").take(120)
+                        val pushBody = payload.optString("body").take(512)
+                        message.extras = JSONObject().put(
+                            "push",
+                            JSONObject()
+                                .put(
+                                    "notification",
+                                    JSONObject()
+                                        .put("title", pushTitle)
+                                        .put("body", pushBody)
+                                        .put("ttl", 3600)
+                                )
+                                .put(
+                                    "data",
+                                    JSONObject().put("eventId", record.eventId)
+                                )
+                        )
+                    }
+                    channel.publish(message)
                     // Keep the encrypted original until the PWA confirms it saved the event.
                     store.defer(record.eventId, now + ACK_TIMEOUT_MS)
                 } catch (_: Exception) {
