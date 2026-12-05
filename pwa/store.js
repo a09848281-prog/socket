@@ -1,5 +1,7 @@
 const NAME = "bridge";
-const VERSION = 3;
+const VERSION = 4;
+const RECEIPT_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+const TOMBSTONE_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 let databasePromise = null;
 
 export function db() {
@@ -25,7 +27,7 @@ export function db() {
             database.createObjectStore("tombstones", { keyPath: "tombstoneId" });
           }
 
-          // Preserve deduplication for notifications already present in older stores.
+          // Migrate deduplication for notifications already present in older stores.
           const cursorRequest = transaction.objectStore("events").openCursor();
           cursorRequest.onsuccess = () => {
             const cursor = cursorRequest.result;
@@ -39,6 +41,17 @@ export function db() {
             }
             cursor.continue();
           };
+        }
+
+        if (event.oldVersion < 4) {
+          const receipts = transaction.objectStore("receipts");
+          if (!receipts.indexNames.contains("receivedAt")) {
+            receipts.createIndex("receivedAt", "receivedAt", { unique: false });
+          }
+          const tombstones = transaction.objectStore("tombstones");
+          if (!tombstones.indexNames.contains("at")) {
+            tombstones.createIndex("at", "at", { unique: false });
+          }
         }
       };
 
@@ -113,23 +126,80 @@ export async function listStore(store) {
 }
 
 export async function hasEvent(id) {
-  return Boolean(await get("receipts", id));
+  const entry = await get("receipts", id);
+  if (!entry) return false;
+  if (Date.now() - Number(entry.receivedAt || 0) > RECEIPT_RETENTION_MS) {
+    await remove("receipts", id);
+    return false;
+  }
+  return true;
 }
 
 export async function rememberEvent(id) {
-  return put("receipts", id, { eventId: id, receivedAt: Date.now() });
+  const database = await db();
+  return new Promise((resolve, reject) => {
+    const transaction = database.transaction("receipts", "readwrite");
+    const store = transaction.objectStore("receipts");
+    const cutoff = Date.now() - RECEIPT_RETENTION_MS;
+    const cursorRequest = store.index("receivedAt").openCursor(IDBKeyRange.upperBound(cutoff));
+    cursorRequest.onsuccess = () => {
+      const cursor = cursorRequest.result;
+      if (cursor) {
+        cursor.delete();
+        cursor.continue();
+        return;
+      }
+      store.put({ eventId: id, receivedAt: Date.now() });
+    };
+    transaction.oncomplete = () => resolve();
+    transaction.onerror = () => reject(transaction.error || new Error("receipt_write_failed"));
+    transaction.onabort = () => reject(transaction.error || new Error("receipt_write_aborted"));
+  });
 }
 
 export async function getTombstone(tombstoneId) {
-  return get("tombstones", tombstoneId);
+  const database = await db();
+  return new Promise((resolve, reject) => {
+    const transaction = database.transaction("tombstones", "readwrite");
+    const store = transaction.objectStore("tombstones");
+    const request = store.get(tombstoneId);
+    let value;
+    request.onsuccess = () => {
+      value = request.result;
+      if (value && Date.now() - Number(value.at || 0) > TOMBSTONE_RETENTION_MS) {
+        store.delete(tombstoneId);
+        value = undefined;
+      }
+    };
+    transaction.oncomplete = () => resolve(value);
+    transaction.onerror = () => reject(transaction.error || new Error("tombstone_read_failed"));
+    transaction.onabort = () => reject(transaction.error || new Error("tombstone_read_aborted"));
+  });
 }
 
 export async function putTombstone(tombstoneId, encrypted) {
-  return put("tombstones", tombstoneId, { tombstoneId, encrypted, at: Date.now() });
+  const database = await db();
+  return new Promise((resolve, reject) => {
+    const transaction = database.transaction("tombstones", "readwrite");
+    const store = transaction.objectStore("tombstones");
+    const cutoff = Date.now() - TOMBSTONE_RETENTION_MS;
+    const cursorRequest = store.index("at").openCursor(IDBKeyRange.upperBound(cutoff));
+    cursorRequest.onsuccess = () => {
+      const cursor = cursorRequest.result;
+      if (cursor) {
+        cursor.delete();
+        cursor.continue();
+        return;
+      }
+      store.put({ tombstoneId, encrypted, at: Date.now() });
+    };
+    transaction.oncomplete = () => resolve();
+    transaction.onerror = () => reject(transaction.error || new Error("tombstone_write_failed"));
+    transaction.onabort = () => reject(transaction.error || new Error("tombstone_write_aborted"));
+  });
 }
 
-// Re-encrypt all protected records and change protection metadata in one
-// IndexedDB transaction, so a failed transaction cannot leave mixed keys.
+// Re-encrypt protected records and protection metadata in one IndexedDB transaction.
 export async function replaceProtectedData({
   credential, events, tombstones = [], mode, salt, localKey, keyCheck
 }) {
@@ -161,7 +231,6 @@ export async function replaceProtectedData({
   });
 }
 
-// Delete all local metadata, receipts, tombstones, and notification history.
 export async function clearAll() {
   const database = await db();
   return new Promise((resolve, reject) => {
