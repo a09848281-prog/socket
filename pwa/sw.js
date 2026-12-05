@@ -1,4 +1,4 @@
-const CACHE = "notification-bridge-shell-v6";
+const CACHE = "notification-bridge-shell-v7";
 const SHELL = [
   "./",
   "./index.html",
@@ -6,6 +6,7 @@ const SHELL = [
   "./crypto.js",
   "./store.js",
   "./realtime.js",
+  "./protocol.mjs",
   "./style.css",
   "./config.js",
   "./manifest.webmanifest"
