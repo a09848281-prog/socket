@@ -18,7 +18,7 @@
 | 返信 | Android側の返信コマンド処理が未接続 | RemoteInput action を呼び出す処理と commandId の重複防止を追加 |
 | GASペアリング | Android側の承認待ち照会APIがない | pairing.pending を追加 |
 | GAS保護 | ペアリングコードの推測試行に制限がない | pairing.create / pairing.request にレート制限を追加 |
-| CI | Android workflow とPages workflowが初回実行で失敗 | Gradle / Kotlin / AGP構成を調整、GAS URLをActions Variableから注入 |
+| CI | Android workflow が廃止済みSDK toolsパッケージを要求し、API 37 SDKも通常チャンネルで取得できなかった | setup-android v4へ更新し、安定版 API 36へ変更。GAS URLはActions Variableから注入 |
 | Pages | config.js生成の改行エスケープ、Pages初期設定があいまい | Actions生成処理を修正、Settings → Pagesの指定を説明 |
 
 ## まだ確認・対応が必要な項目
