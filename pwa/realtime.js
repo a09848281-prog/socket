@@ -97,8 +97,7 @@ export class RealtimeBridge {
       });
     };
     watchChannel("notifications", this.notifications);
-    watchChannel("commands", this.commands);
-    watchChannel("acks", this.acks);
+                    watchChannel("acks", this.acks);
 
     // In Ably JS SDK v2, subscribe() returns a Promise for the channel attach.
     // Observe every promise: an attach/capability failure must never become an
@@ -128,9 +127,6 @@ export class RealtimeBridge {
     });
     observeSubscription("acks", this.acks, (message) => {
       if (message.name === "reply.result") this.onReplyResult?.(message.data);
-    });
-    observeSubscription("commands", this.commands, (message) => {
-      // PWA publishes commands; it does not need to receive command-channel events.
     });
 
     // Ably reconnects automatically from disconnected/suspended states.
