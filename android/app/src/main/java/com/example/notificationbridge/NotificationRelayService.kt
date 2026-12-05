@@ -14,9 +14,6 @@ import java.util.concurrent.atomic.AtomicLong
 
 /** Receives notifications from Android and delegates durable delivery to BridgeRuntime. */
 class NotificationRelayService : NotificationListenerService() {
-    private val commandDatabaseDelegate = lazy { OutboxDatabase(applicationContext) }
-    private val commandDatabase by commandDatabaseDelegate
-
     override fun onListenerConnected() {
         super.onListenerConnected()
         instance = this
@@ -35,9 +32,6 @@ class NotificationRelayService : NotificationListenerService() {
     override fun onDestroy() {
         if (instance === this) instance = null
         BridgeRuntime.stop()
-        if (commandDatabaseDelegate.isInitialized()) {
-            commandDatabase.close()
-        }
         super.onDestroy()
     }
 
@@ -125,7 +119,7 @@ class NotificationRelayService : NotificationListenerService() {
 
         // Validate first, then persist idempotency claim immediately before the
         // native PendingIntent. Pass the full RemoteInput array, not just one key.
-        if (!commandDatabase.claimCommand(commandId)) return "duplicate"
+        if (!BridgeRuntime.claimReplyCommand(commandId)) return "duplicate"
 
         return try {
             val results = Bundle().apply {
