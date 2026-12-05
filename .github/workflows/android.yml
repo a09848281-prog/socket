@@ -30,8 +30,7 @@ jobs:
           GAS_API_URL: ${{ vars.GAS_API_URL }}
         run: |
           if [ -z "$GAS_API_URL" ]; then
-            echo "Repository variable GAS_API_URL is required. Set it to the deployed GAS /exec URL."
-            exit 1
+            echo "WARNING: GAS_API_URL is not set; this APK will build but cannot pair until configured."
           fi
           gradle -p android :app:assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4
