@@ -1,7 +1,7 @@
 import { deriveKey, deriveLocalKey, seal, open, randomId, sha256 } from "./crypto.js";
 import {
   put, get, list, listStore, remove, hasEvent, rememberEvent,
-  getTombstone, putTombstone, replaceProtectedData, clearAll
+  getTombstone, putTombstone, pruneEvents, replaceProtectedData, clearAll
 } from "./store.js";
 import { RealtimeBridge } from "./realtime.js";
 
@@ -15,6 +15,7 @@ let qrStream = null;
 let qrFrame = null;
 let qrProcessing = false;
 let bridgeConnectPromise = null;
+let bridgeConnectGeneration = -1;
 let lastQrScanAt = 0;
 let receiveChain = Promise.resolve();
 const pendingReplyIds = new Set();
@@ -265,6 +266,8 @@ async function receiveSerial(event, sessionKey, generation) {
   if (!currentSession()) return;
   await rememberEvent(event.eventId);
   if (!currentSession()) return;
+  await pruneEvents(500);
+  if (!currentSession()) return;
   await render(sessionKey, generation);
   if (currentSession()) await acknowledge(event.eventId);
 }
@@ -274,6 +277,9 @@ async function connect(namespace, deviceId) {
   const sessionKey = key;
   const activeCredential = credential;
   if (!sessionKey || !activeCredential) throw new Error("locked");
+  if (bridgeConnectPromise && bridgeConnectGeneration === generation) {
+    return bridgeConnectPromise;
+  }
   if (bridgeConnectPromise) {
     try { await bridgeConnectPromise; } catch { /* a fresh attempt follows */ }
     if (generation !== sessionGeneration || key !== sessionKey) return false;
@@ -315,10 +321,14 @@ async function connect(namespace, deviceId) {
     }
   })();
   bridgeConnectPromise = attempt;
+  bridgeConnectGeneration = generation;
   try {
     return await attempt;
   } finally {
-    if (bridgeConnectPromise === attempt) bridgeConnectPromise = null;
+    if (bridgeConnectPromise === attempt) {
+      bridgeConnectPromise = null;
+      bridgeConnectGeneration = -1;
+    }
   }
 }
 
@@ -449,6 +459,8 @@ async function openApplication() {
       : "パスワードなしです。開くと自動で起動します。このモードでは同じブラウザープロファイルにアクセスできる人からデータを保護できません。";
 
     state.textContent = securityMode === "password" ? "ロック解除済み" : "パスワードなしで起動中";
+    await pruneEvents(500);
+    if (generation !== sessionGeneration || key !== activeKey) return;
     await render(activeKey, generation);
     if (generation !== sessionGeneration || key !== activeKey) return;
 
@@ -721,8 +733,12 @@ async function requestPairing(pairingIdValue = null, codeValue = null) {
     ]);
     if (generation === sessionGeneration && key === activeKey) {
       if (definiteFailureCodes.has(String(error.message))) {
-        const currentSavedId = await get("meta", "pairingId");
-        if (currentSavedId === pairingId) await remove("meta", "pairingId");
+        try {
+          const currentSavedId = await get("meta", "pairingId");
+          if (currentSavedId === pairingId) await remove("meta", "pairingId");
+        } catch {
+          // Keep the visible failure; a local storage error must not replace it.
+        }
       }
       pairingState.textContent = "ペアリング失敗: " + error.message;
     }
@@ -831,6 +847,7 @@ async function startQrScanner() {
   } catch (error) {
     await stopQrScanner();
     query("#qrStatus").textContent = "カメラを開始できません: " + error.message;
+    pairingState.textContent = "カメラを開始できません: " + error.message + "。手入力でもペアリングできます。";
   }
 }
 
@@ -841,8 +858,7 @@ async function resetLocalData() {
   if (!confirmed) return;
   sessionGeneration += 1;
   pendingReplyIds.clear();
-  if (pairingTimer) clearInterval(pairingTimer);
-  pairingTimer = null;
+  stopPairingPolling();
   try {
     await stopQrScanner();
     bridge?.close();
