@@ -34,6 +34,13 @@ class OutboxDatabase(context: Context) :
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) {
             db.execSQL("ALTER TABLE outbox ADD COLUMN awaitingAck INTEGER NOT NULL DEFAULT 0")
+            // Earlier installs did not create the reply idempotency table.
+            db.execSQL(
+                """CREATE TABLE IF NOT EXISTS processed_commands (
+                    commandId TEXT PRIMARY KEY,
+                    processedAtEpochMs INTEGER NOT NULL
+                )""".trimIndent()
+            )
         }
     }
 
