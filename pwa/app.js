@@ -4,6 +4,11 @@ import {
   getTombstone, putTombstone, pruneEvents, replaceProtectedData, clearAll
 } from "./store.js";
 import { RealtimeBridge } from "./realtime.js";
+import {
+  parsePairingPayload,
+  shouldApplyNotificationCreated,
+  shouldApplyNotificationRemoved
+} from "./protocol.mjs";
 
 let key = null;
 let credential = null;
@@ -220,7 +225,7 @@ async function receiveSerial(event, sessionKey, generation) {
   newestRevision = Math.max(newestRevision, tombstoneRevision);
 
   if (event.type === "notification.created") {
-    if (revision <= newestRevision) {
+    if (!shouldApplyNotificationCreated(revision, newestRevision)) {
       await rememberEvent(event.eventId);
       if (currentSession()) await acknowledge(event.eventId);
       return;
@@ -238,7 +243,7 @@ async function receiveSerial(event, sessionKey, generation) {
       encrypted: await seal(sessionKey, event)
     });
   } else if (event.type === "notification.removed" && notificationKey) {
-    if (revision < newestRevision) {
+    if (!shouldApplyNotificationRemoved(revision, newestRevision)) {
       await rememberEvent(event.eventId);
       if (currentSession()) await acknowledge(event.eventId);
       return;
@@ -772,23 +777,7 @@ async function stopQrScanner() {
 }
 
 async function useQrPayload(rawValue) {
-  let payload;
-  try {
-    payload = JSON.parse(rawValue);
-  } catch {
-    throw new Error("対応していないQRコードです");
-  }
-  if (
-    payload?.type !== "notification-bridge-pairing" ||
-    payload?.version !== 1 ||
-    typeof payload.pairingId !== "string" ||
-    typeof payload.code !== "string" ||
-    !/^[A-Za-z0-9_-]{8,128}$/.test(payload.pairingId) ||
-    !/^\d{8}$/.test(payload.code)
-  ) {
-    throw new Error("Notification BridgeのペアリングQRコードではありません");
-  }
-
+  const payload = parsePairingPayload(rawValue);
   query("#pairingId").value = payload.pairingId;
   query("#pairingCode").value = payload.code;
   await stopQrScanner();
@@ -840,6 +829,7 @@ async function startQrScanner() {
           result = window.jsQR(pixels.data, width, height, { inversionAttempts: "dontInvert" });
         } catch (error) {
           query("#qrStatus").textContent = "QR画像の読み取りに失敗しました: " + error.message;
+          pairingState.textContent = "QR画像の読み取りに失敗しました: " + error.message + "。もう一度カメラを開始してください。";
           stopQrScanner();
           return;
         }
