@@ -111,6 +111,10 @@ object BridgeRuntime {
         }
     }
 
+    /** Called only from this runtime's serialized worker when a reply command arrives. */
+    fun claimReplyCommand(commandId: String): Boolean =
+        database?.claimCommand(commandId) ?: false
+
     fun enqueue(context: Context, event: JSONObject) {
         val payload = JSONObject(event.toString())
         worker.execute {
