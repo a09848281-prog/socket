@@ -1,6 +1,9 @@
 package com.example.notificationbridge
 
+import android.Manifest
 import android.app.Activity
+import android.content.pm.PackageManager
+import android.os.Build
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
@@ -32,7 +35,9 @@ class MainActivity : Activity() {
     private lateinit var qrView: ImageView
     private lateinit var approveButton: Button
     private lateinit var createButton: Button
+    private lateinit var connectionView: TextView
     private var pendingPairingId: String? = null
+    private var pendingForegroundStart = false
     private var pollTask: Runnable? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -61,6 +66,38 @@ class MainActivity : Activity() {
             }
         }
         layout.addView(permissionButton)
+
+        connectionView = TextView(this).apply {
+            textSize = 14f
+            setPadding(0, dp(8), 0, dp(8))
+            text = "Ably: 未接続"
+        }
+        layout.addView(connectionView)
+
+        val startRelayButton = Button(this).apply {
+            text = "常駐接続を開始（フォアグラウンド）"
+            setOnClickListener { startForegroundRelay() }
+        }
+        layout.addView(startRelayButton)
+
+        val stopRelayButton = Button(this).apply {
+            text = "常駐接続を停止"
+            setOnClickListener { stopForegroundRelay() }
+        }
+        layout.addView(stopRelayButton)
+
+        val testNotificationButton = Button(this).apply {
+            text = "接続テスト通知を送信"
+            setOnClickListener {
+                if (!RelayForegroundService.isRunning) {
+                    statusView.text = "先に「常駐接続を開始」を押してください。"
+                } else {
+                    BridgeRuntime.enqueueTestNotification(this@MainActivity)
+                    statusView.text = "テスト通知をAbly送信キューへ登録しました。接続後にPWAへ届きます。"
+                }
+            }
+        }
+        layout.addView(testNotificationButton)
 
         createButton = Button(this).apply {
             text = "ペアリングを開始"
@@ -109,6 +146,25 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         updatePermissionStatus()
+        connectionView.text = "Ably: " + BridgeRuntime.diagnosticText() +
+            if (RelayForegroundService.isRunning) "（常駐中）" else "（常駐停止中）"
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQUEST_POST_NOTIFICATIONS) {
+            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED && pendingForegroundStart) {
+                pendingForegroundStart = false
+                startForegroundRelay()
+            } else {
+                pendingForegroundStart = false
+                statusView.text = "通知表示が許可されていません。常駐通知を表示するにはAndroid設定で通知を許可してください。"
+            }
+        }
     }
 
     override fun onDestroy() {
@@ -132,6 +188,35 @@ class MainActivity : Activity() {
         if (!hasNotificationAccess()) {
             statusView.text = "通知へのアクセスが未許可です。上のボタンから許可してください。"
         }
+    }
+
+    private fun startForegroundRelay() {
+        if (!hasNotificationAccess()) {
+            statusView.text = "先に「通知へのアクセスを設定」からNotification Bridgeを許可してください。"
+            return
+        }
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            pendingForegroundStart = true
+            requestPermissions(
+                arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                REQUEST_POST_NOTIFICATIONS
+            )
+            return
+        }
+        try {
+            RelayForegroundService.start(this)
+            statusView.text = "常駐接続を開始しました。通知欄に動作中の表示が出ます。"
+            connectionView.text = "Ably: " + BridgeRuntime.diagnosticText() + "（常駐中）"
+        } catch (error: Exception) {
+            statusView.text = "常駐サービスの開始に失敗しました: " + (error.message ?: error.javaClass.simpleName)
+        }
+    }
+
+    private fun stopForegroundRelay() {
+        RelayForegroundService.stop(this)
+        statusView.text = "常駐接続を停止しました。通知イベントはローカルキューに保存され、再開時に送信します。"
+        connectionView.text = "Ably: 停止中"
     }
 
     private fun restorePendingPairing() {
@@ -280,7 +365,7 @@ class MainActivity : Activity() {
                                         pairingView.text = "このAndroid端末はペアリング済みです。"
                                         approveButton.visibility = View.GONE
                                         statusView.text = "ペアリング済みです。通知サービスが接続します。"
-                                        NotificationRelayService.instance?.let { BridgeRuntime.restart(it) }
+                                        startForegroundRelay()
                                         return@runOnUiThread
                                     }
                                 }
@@ -334,7 +419,7 @@ class MainActivity : Activity() {
                     createButton.text = "再ペアリングを開始"
                     createButton.isEnabled = true
                     statusView.text = "ペアリング完了。Androidの通知サービスを接続します。"
-                    NotificationRelayService.instance?.let { BridgeRuntime.restart(it) }
+                    startForegroundRelay()
                 }
             } catch (error: Exception) {
                 runOnUiThread { statusView.text = "承認失敗: ${error.message}" }
