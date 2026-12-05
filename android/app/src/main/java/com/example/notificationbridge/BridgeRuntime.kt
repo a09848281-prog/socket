@@ -5,6 +5,8 @@ import io.ably.lib.realtime.AblyRealtime
 import io.ably.lib.rest.Auth
 import io.ably.lib.types.ClientOptions
 import io.ably.lib.types.Message
+import io.ably.lib.types.MessageExtras
+import com.google.gson.JsonObject
 import org.json.JSONObject
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledFuture
@@ -234,21 +236,21 @@ object BridgeRuntime {
                         val rawTitle = payload.optString("title")
                         val pushTitle = (if (rawTitle.isBlank()) appName else "$appName: $rawTitle").take(120)
                         val pushBody = payload.optString("body").take(512)
-                        message.extras = JSONObject().put(
-                            "push",
-                            JSONObject()
-                                .put(
-                                    "notification",
-                                    JSONObject()
-                                        .put("title", pushTitle)
-                                        .put("body", pushBody)
-                                        .put("ttl", 3600)
-                                )
-                                .put(
-                                    "data",
-                                    JSONObject().put("eventId", record.eventId)
-                                )
-                        )
+
+                        // Ably Android SDK v1.x expects MessageExtras wrapping a
+                        // Gson JsonObject (not org.json.JSONObject).
+                        val notification = JsonObject().apply {
+                            addProperty("title", pushTitle)
+                            addProperty("body", pushBody)
+                        }
+                        val push = JsonObject().apply {
+                            add("notification", notification)
+                            add("data", JsonObject().apply {
+                                addProperty("eventId", record.eventId)
+                            })
+                        }
+                        val extras = JsonObject().apply { add("push", push) }
+                        message.extras = MessageExtras(extras)
                     }
                     channel.publish(message)
                     // Keep the encrypted original until the PWA confirms it saved the event.
