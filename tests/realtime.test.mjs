@@ -24,6 +24,7 @@ class FakeConnection {
 
 class FakeRealtime {
   static lastInstance = null;
+  static subscribeBehavior = async () => {};
 
   constructor() {
     this.connection = new FakeConnection("connecting");
@@ -35,7 +36,7 @@ class FakeRealtime {
     this.channels = {
       get: () => ({
         on: () => {},
-        subscribe: async () => {},
+        subscribe: async (...args) => FakeRealtime.subscribeBehavior(...args),
         publish: async () => {},
         push: {
           subscribeDevice: async () => {},
@@ -113,4 +114,32 @@ test("Ably automatic reconnect can complete after an initially disconnected stat
   assert.equal(await attempt, true);
   assert.equal(FakeRealtime.lastInstance.closed, false);
   bridge.close();
+});
+
+
+test("channel attach errors are reported and do not close the Realtime client", async () => {
+  setupWindow();
+  FakeRealtime.subscribeBehavior = async () => {
+    throw new Error("capability_denied");
+  };
+  const bridge = new RealtimeBridge({
+    endpoint: "https://example.invalid/exec",
+    deviceId: "test-device",
+    credential: "test-credential"
+  });
+  const states = [];
+  bridge.onState = (state) => states.push(state);
+
+  const attempt = bridge.connect("bridge.test", 100);
+  setTimeout(() => FakeRealtime.lastInstance.connection.emit("connected"), 5);
+  assert.equal(await attempt, true);
+
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.ok(states.some((state) =>
+    state.current === "notifications_attach_failed" &&
+    state.reason.includes("capability_denied")
+  ));
+  assert.equal(FakeRealtime.lastInstance.closed, false);
+  bridge.close();
+  FakeRealtime.subscribeBehavior = async () => {};
 });
