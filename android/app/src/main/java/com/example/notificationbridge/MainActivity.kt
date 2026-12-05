@@ -122,7 +122,11 @@ class MainActivity : Activity() {
 
     private fun hasNotificationAccess(): Boolean =
         Settings.Secure.getString(contentResolver, "enabled_notification_listeners")
-            ?.contains(packageName) == true
+            ?.split(':')
+            ?.mapNotNull { component ->
+                component.substringBefore('/').takeIf { it.isNotBlank() }
+            }
+            ?.any { it == packageName } == true
 
     private fun updatePermissionStatus() {
         if (!hasNotificationAccess()) {
