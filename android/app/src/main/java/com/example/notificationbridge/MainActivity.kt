@@ -162,7 +162,11 @@ class MainActivity : Activity() {
                 startForegroundRelay()
             } else {
                 pendingForegroundStart = false
-                statusView.text = "通知表示が許可されていません。常駐通知を表示するにはAndroid設定で通知を許可してください。"
+                // Android permits starting an FGS without POST_NOTIFICATIONS.
+                // The service remains visible in Task Manager, but its drawer
+                // notification may be hidden until permission is granted.
+                startForegroundRelay(requestPermissionIfMissing = false)
+                statusView.text = "通知表示は未許可ですが、常駐サービスは開始しました。サービスの状態はタスクマネージャーでも確認できます。"
             }
         }
     }
@@ -190,12 +194,16 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun startForegroundRelay() {
+    private fun startForegroundRelay(requestPermissionIfMissing: Boolean = true) {
+        if (secureStore.get("namespace").isNullOrBlank()) {
+            statusView.text = "先にAndroidとiPadをペアリングしてください。"
+            return
+        }
         if (!hasNotificationAccess()) {
             statusView.text = "先に「通知へのアクセスを設定」からNotification Bridgeを許可してください。"
             return
         }
-        if (Build.VERSION.SDK_INT >= 33 &&
+        if (requestPermissionIfMissing && Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             pendingForegroundStart = true
             requestPermissions(
