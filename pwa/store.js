@@ -63,3 +63,29 @@ export async function list() {
 export async function hasEvent(id) {
   return Boolean(await get("events", id));
 }
+
+// Re-encrypt all protected records and change the protection metadata in one
+// IndexedDB transaction, so a failed transaction cannot leave mixed keys.
+export async function replaceProtectedData({ credential, events, mode, salt, localKey }) {
+  const database = await db();
+  return new Promise((resolve, reject) => {
+    const transaction = database.transaction(["meta", "events"], "readwrite");
+    const meta = transaction.objectStore("meta");
+    const eventStore = transaction.objectStore("events");
+
+    if (credential) meta.put(credential, "credential");
+    else meta.delete("credential");
+
+    meta.put(mode, "securityMode");
+    if (salt) meta.put(salt, "salt");
+    else meta.delete("salt");
+    if (localKey) meta.put(localKey, "localKey");
+    else meta.delete("localKey");
+
+    for (const event of events) eventStore.put(event);
+
+    transaction.oncomplete = () => resolve();
+    transaction.onerror = () => reject(transaction.error || new Error("protection_update_failed"));
+    transaction.onabort = () => reject(transaction.error || new Error("protection_update_aborted"));
+  });
+}
