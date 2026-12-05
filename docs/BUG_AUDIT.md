@@ -1,45 +1,74 @@
-# バグ・未実装箇所の監査
+# v1.5.1 バグ監査・修正記録
 
-監査対象：a09848281-prog/socket の main を起点にした修正ブランチ feature/qr-pairing-password-options（既存mainのコード監査に加え、今回の変更を追記）
+対象：release/v1.5 ブランチ（mainを基点とする既存変更を含むリリース候補）
+監査方法：ソースコード静的レビュー、モジュール間の呼び出し・状態遷移の追跡、Node標準テストの追加
+重要：表の30項目はコード上の欠陥・失敗経路を確認した記録であり、30件すべてをiPad/Android実機で再現したという意味ではありません。
 
-## 修正した問題
+## 30項目の確認記録
 
-| 項目 | 元の問題 | 修正 |
-|---|---|---|
-| PWA IndexedDB | keyPath 付き object store に key を2重指定して DataError になる | keyPath の有無で put の引数を切替 |
-| PWA ペアリング | PWAからpairing.requestを送る画面がない | pairing ID・8桁コード入力、状態確認、承認待ちUIを追加 |
-| PWA資格情報 | browser storage に資格情報が平文保存される | パスワード由来 AES-GCM で暗号化し、旧版の平文資格情報を初回ロック解除時に暗号化形式へ移行 |
-| PWA ID生成 | URL-safe ID の正規表現が読みづらく、エスケープ誤りが起きやすい | replaceAll による Base64URL 変換 |
-| Android 起動 | Launcher Activity がない | MainActivity と Launcher intent filter を追加 |
-| 通知リスナー | Manifest の exported 設定がシステムバインドに適さない | NotificationListenerService を protected bind permission 付きで宣言 |
-| Android保存 | BridgeRepository.enqueue が空実装 | SQLite outbox を追加 |
-| Androidデータ保護 | outboxの通知本文が平文保存 | Android Keystore AES-GCM で暗号化 |
-| 通知転送 | Ably接続、ACK処理、再送処理が未接続 | BridgeRuntime を追加 |
-| 返信 | Android側の返信コマンド処理が未接続 | RemoteInput action を呼び出す処理と commandId の重複防止を追加 |
-| GASペアリング | Android側の承認待ち照会APIがない | pairing.pending を追加 |
-| GAS保護 | ペアリングコードの推測試行に制限がない | pairing.create / pairing.request にレート制限を追加 |
-| CI | Android workflow が廃止済みSDK toolsパッケージを要求し、API 37 SDKも通常チャンネルで取得できなかった | setup-android v4へ更新し、安定版 API 36へ変更。GAS URLはActions Variableから注入 |
-| Pages | config.js生成の改行エスケープ、Pages初期設定があいまい | Actions生成処理を修正、Settings → Pagesの指定を説明 |
-| ペアリングID | 32バイト乱数をBase64URL化した43文字で、画面入力しづらい | ペアリングIDのみ8バイト乱数・11文字に短縮。端末ID・資格情報の長さは維持し、GASは旧版の長いIDも受け入れる |
-| QRペアリング | Android画面のIDと8桁コードをiPadへ手入力する必要がある | AndroidでQR表示、iPad PWAのカメラでローカル読み取り。QRに秘密鍵や通知データは含めない |
-| PWAパスワード | パスワードなし起動、変更、解除のUIがない | 初回にパスワード有無を選択。設定後も変更・解除でき、保存済み暗号化データを単一IndexedDB transactionで再暗号化 |
-| ロック時の表示 | ロックで画面を隠す処理はあったが、通知一覧を明示的に消去していない | ロック時・バックグラウンド移行時に通知DOMを消去し、Ably接続を閉じ、件数も非表示にする |
-| パスワード忘れ | 旧パスワードを忘れた場合に暗号化データへアクセスできず、やり直し手段がない | 確認ダイアログ付きでローカルの通知履歴・認証情報・ペアリング情報を消去して初期設定へ戻せる。GASの古い端末行は自動削除しない |
+| # | 確認した問題 | 対応 |
+|---:|---|---|
+| 1 | IndexedDBのkeyPath付き通知ストアにキーを二重指定するとDataErrorになる | keyPathの有無でput引数を切替 |
+| 2 | 初期実装でPWA資格情報が平文保存される | AES-GCM暗号化へ移行 |
+| 3 | ロック時に通知DOMや件数が残る経路がある | ロック開始時に画面から同期的に消去 |
+| 4 | QRカメラ読取でペアリングを開始する経路がない | カメラ読取と手入力フォールバックを追加 |
+| 5 | Androidの短いIDをGASが旧長さ制約で拒否する | 新IDと旧IDの両方を許容 |
+| 6 | pending_approval状態が期限切れ後も残る | GASで期限判定し失効状態へ整理 |
+| 7 | 同一Androidで複数の有効QRを同時発行できる | 同一端末の有効未承認ペアリングを1件に制限 |
+| 8 | HTTP応答が失われたあと同じpairing.requestを再送すると使用済み扱いになる | 同じPWA ID・資格情報なら冪等に受理 |
+| 9 | pairing.approveの成功応答が失われると再試行が失敗になる | 承認済みなら同じnamespaceを返す |
+| 10 | Androidのpending照会がシート書込みと並行する | GASのスクリプトロック内で実行 |
+| 11 | 最新の期限切れ要求が過去の承認済み状態を隠す | 有効要求を優先し、承認済み状態をフォールバック |
+| 12 | 通知アクセス権の確認が部分一致 | Componentのパッケージ名を完全一致で比較 |
+| 13 | 通知アクセス権なしでもペアリングだけ開始できる | 権限確認後だけ発行 |
+| 14 | QRコードの余白が狭く読取機器によって読みづらい | quiet zoneを4モジュールに変更 |
+| 15 | Activity再生成後のQR復元表示で改行が文字として表示される | 実際の改行文字で表示 |
+| 16 | PWAのsetIntervalポーリングが通信遅延で重なる可能性 | setTimeoutの逐次ポーリングに変更 |
+| 17 | ペアリング状態の非同期DB書込み中にロックすると古い応答が状態を更新し得る | 書込み後にもセッション世代と鍵を確認 |
+| 18 | ロック処理がカメラ停止を待つ間、通知表示が残り得る | DOM・鍵・接続を先に同期的に無効化 |
+| 19 | QR映像の画像取得例外でスキャンループやカメラが残り得る | 例外を捕捉して停止・エラー表示 |
+| 20 | 同じQRを連続検出して要求を重複送信し得る | 1回の読取処理中は再入を抑止し送信前にカメラ停止 |
+| 21 | Ablyの接続完了前にPWAが接続済みと扱う | connected状態を待ち、20秒でタイムアウト |
+| 22 | Service Workerが同一オリジンの他アプリのキャッシュまで削除する | 本アプリ専用のキャッシュ名だけを削除 |
+| 23 | GAS URLを含むconfig.jsが古いHTTPキャッシュから返る可能性 | no-storeでネットワーク優先、失敗時のみキャッシュ |
+| 24 | 通知削除で重複受信記録も消えて同一イベントが再処理され得る | 独立receiptsストアで30日保持 |
+| 25 | 削除済み通知より古いcreatedイベントで通知が復活し得る | 暗号化tombstoneで古い作成イベントを拒否 |
+| 26 | 通知更新・削除の到着順逆転で古い内容に戻り得る | revision比較ルールを共通化 |
+| 27 | PWAの通知履歴が無制限に増加する | 30日または最新500件を上限に整理 |
+| 28 | Android通知の送信元名がpackage名だけになる | PackageManagerから表示名を取得 |
+| 29 | EXTRA_TEXT_LINESを配列のtoStringで表示する | 行ごとに結合 |
+| 30 | 大きな通知本文がリアルタイムメッセージ制限を超える可能性 | アプリ名・タイトル・本文に長さ上限 |
 
-## まだ確認・対応が必要な項目
+## 追加で修正した問題
 
-1. **ビルドの最終確認：** この修正ブランチの Pull Request で Android Actions / Pages Actions が成功するか確認が必要。実機APKの動作は別途確認が必要。
-2. **GAS / Ably実通信：** 利用者所有の Ably API key、Spreadsheet ID、GAS deployment が必要なため、こちらの監査環境では実行していない。
-3. **QR実機確認：** jsQR 1.4.0 をPWAページから読み込み、iPad SafariのgetUserMedia映像を端末内でデコードする。iPad 9でのカメラ権限、Safariの実際のQR読取速度、長時間動作は未検証。
-4. **PWA CORS：** Apps Script Content Service のリダイレクトを含め、iPad Safari の実ブラウザから POST と token refresh が通ることを確認する必要がある。JSONPやno-corsで認証を回避してはいけない。
-5. **バックグラウンド受信：** iOS Safari / PWA がバックグラウンドで休止した場合、Ably realtime接続は切断・停止し得る。FCM/APNsを使わない構成で即時配信は保証しない。
-6. **Android OS制約：** 通知アクセス権限、アプリプロセス停止、Doze、省電力制御、再起動後のlistener再接続を実機確認する。
-7. **返信対応範囲：** RemoteInputを提供する通知だけ返信可能。通知削除後、期限切れPendingIntent、複数RemoteInput、返信不可アプリを実機確認する。
-8. **outbox失敗レコード：** 10回失敗後は failed 状態になる。現状はアプリ画面に failed 一覧・手動再送を出すUIがない。
-9. **処理済みcommandの整理：** command重複防止テーブルの古い行を削除する定期整理は未実装。
-10. **通知内容の最小化：** 現状は本文をPWAとAndroidのローカル暗号化領域へ保存する。保持期間・削除UIは今後の改善対象。
-11. **トークン・ペアリング失効：** 端末失効後の既存Ably tokenの即時無効化、および紛失端末時の運用手順は別途確認が必要。
+- 旧版SQLiteのアップグレード時にprocessed_commandsテーブルが作成されない場合があるため、onUpgradeでCREATE TABLE IF NOT EXISTSを実行
+- 返信処理用SQLiteをService個別に開閉し、Service破棄と処理中コマンドが競合する構造を変更。BridgeRuntimeのシリアルワーカーが同じDBを管理
+- RemoteInputでは返信用semanticActionを優先し、API 28未満では未対応APIへアクセスしない
+- RemoteInputの全入力配列をAndroid APIへ渡し、返信内容の長さを制限
+- 返信処理中の例外がワーカーへ漏れないよう捕捉し、終端結果を返す
+- 定期outbox処理の例外でScheduledExecutorの周期タスクが停止しないよう保護
+- 失敗済みoutboxと処理済み返信IDの保持期間を制限
+- 一時的なPWA休止で通知がすぐ失敗扱いにならないよう、Android outboxは最大7日再送
+- GASのSheets列順を固定前提にせずヘッダー名で更新し、空シートや不正なスキーマを検出
+- PWAの再接続操作とペアリング再開経路を整備
+- QRパーサーと通知revision判定を独立モジュール化し、Node標準テストを追加
 
-## リリース判断
+## 自動確認
 
-このブランチの作業は「実装追加とコード修正」です。CI成功、GAS実通信、iPad / Android実機試験がそろうまでは、完成・本番安定とは判定しません。
+- tests/protocol.test.mjs：QR形式、短いID、8桁コード、通知revision、新旧イベント順序をNode標準テストで検査
+- scripts/validate.mjs：HTML ID参照、Service Worker資産、GAS action/handler、IndexedDB schema、Android/PWAバージョン整合を検査
+- Pages CI：JavaScript/GAS構文、プロトコルテスト、静的リリース検査を実行
+- Android CI：Gradleでdebug APKをビルド
+
+## 未検証・残る制約
+
+1. iPad 9 Safariでのカメラ権限、QR読取速度、画面回転・低照度での読み取り
+2. Android 13実機での通知アクセス権、通知更新/削除、RemoteInput返信、OS再起動・Doze・省電力制御
+3. 利用者のGAS / Google Sheets / Ably実環境を通したPOST、CORS、認証、token refresh、連続再接続
+4. iOS Safari/PWAはバックグラウンドで停止・休止する場合がある。FCM/APNsなしでバックグラウンド即時通知は保証しない
+5. 現在のAPKはdebug署名。一般配布向けrelease署名、署名鍵保管、改ざん防止の検証は別工程
+6. パスワードなしモードはローカル鍵をIndexedDBに保存する便宜モードであり、同じブラウザープロファイルにアクセスできる人への保護にはならない
+
+## 判定
+
+コード上で確認できた項目を修正し、自動検査を追加した。実機および利用者のGAS/Ably環境での確認が完了するまでは「完全無欠」「実機動作保証済み」とは判定しない。
