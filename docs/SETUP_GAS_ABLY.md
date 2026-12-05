@@ -100,7 +100,7 @@ Pages workflow は Repository Variable GAS_API_URL から pwa/config.js を自�
 4. ZIP を展開して app-debug.apk を Android スマートフォンへ移します。
 5. Android の設定で、必要に応じてこの APK のインストールを許可してインストールします。
 
-Android workflow も Repository Variable GAS_API_URL を読み込みます。未登録のままでは、接続先未設定の APK を作らないようビルドを失敗させます。
+Android workflow も Repository Variable GAS_API_URL を読み込みます。未登録の場合はコンパイル確認用 APK を警告付きで作成しますが、接続先が空なのでペアリングはできません。実際に使う APK を作る前に必ず変数を登録し、Actions を再実行してください。
 
 ### Android Studio でローカルビルドする方法
 
