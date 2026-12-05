@@ -18,13 +18,13 @@ jobs:
   deploy:
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      url: \${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - name: Generate runtime configuration
         env:
-          GAS_API_URL: ${{ vars.GAS_API_URL }}
+          GAS_API_URL: \${{ vars.GAS_API_URL }}
         run: |
           if [ -z "$GAS_API_URL" ]; then
             echo "Repository variable GAS_API_URL is required. Set it to the deployed GAS /exec URL."
@@ -36,11 +36,8 @@ jobs:
             gasApiUrl: process.env.GAS_API_URL,
             appVersion: "0.2.0"
           };
-          fs.writeFileSync(
-            "pwa/config.js",
-            "window.APP_CONFIG = Object.freeze(" + JSON.stringify(config) + ");\\n",
-            { encoding: "utf8" }
-          );
+          const content = "window.APP_CONFIG = Object.freeze(" + JSON.stringify(config) + ");" + String.fromCharCode(10);
+          fs.writeFileSync("pwa/config.js", content, { encoding: "utf8" });
           NODE
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
