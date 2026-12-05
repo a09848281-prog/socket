@@ -88,6 +88,10 @@ assert.ok(realtime.includes("options.plugins = { Push: window.AblyPushPlugin }")
   "Ably Push plugin is not installed on the Realtime client");
 assert.ok(realtime.includes("pushServiceWorkerUrl"), "Ably service worker URL is missing");
 assert.ok(realtime.includes("this.client.push.activate()"), "Ably browser push activation is missing");
+assert.ok(realtime.includes("channel.subscribe(listener)"),
+  "PWA must observe the Promise returned by Ably channel.subscribe");
+assert.ok(realtime.includes("label + \"_attach_failed\""),
+  "PWA must surface channel attach failures separately from connection failures");
 assert.ok(realtime.includes("this.notifications.push.subscribeDevice()"),
   "Ably channel push subscription is missing");
 assert.ok(realtime.includes("this.notifications.push.unsubscribeDevice()"),
@@ -95,8 +99,10 @@ assert.ok(realtime.includes("this.notifications.push.unsubscribeDevice()"),
 assert.ok(realtime.includes("45秒経過") && realtime.includes("finish(false)"),
   "A connection-wait timeout must not throw and close the auto-reconnecting client");
 assert.ok(!realtime.includes("Ably接続が20秒以内に完了しませんでした"), "Old 20-second Ably connection-abort timeout remains");
-assert.ok(gas.includes('"*": ["push-subscribe"]'), "PWA token lacks self-managed Web Push capability");
-assert.ok(gas.includes('"push-subscribe"]'), "GAS push-subscribe capability is missing");
+assert.ok(gas.includes('[notifications]: ["subscribe", "push-subscribe"]'),
+  "PWA token must receive push-subscribe only on its paired notification channel");
+assert.ok(!gas.includes('"*": ["push-subscribe"]'),
+  "PWA token must not receive app-wide push-subscribe access");
 assert.ok(sw.includes('addEventListener("push"'), "Service Worker push handler is missing");
 assert.ok(sw.includes('showNotification('), "Service Worker does not display pushed notifications");
 assert.ok(sw.includes('addEventListener("notificationclick"'), "Push click handler is missing");
