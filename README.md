@@ -7,7 +7,7 @@ Android に届いた通知を、ペアリングした PWA へリアルタイム�
 - GAS：端末ペアリング、Android 側の物理承認、資格情報検証、Ably 短命トークン発行
 - Google Sheets：端末情報とペアリング状態の管理（通知本文・返信本文は保存しない）
 - Android：NotificationListenerService、Android Keystore による資格情報・送信待ちデータ暗号化、SQLite outbox、ACK 再送、RemoteInput 返信
-- PWA：パスワード保護、IndexedDB 暗号化保存、Ably 受信、通知の更新・削除反映、返信要求
+- PWA：パスワード任意設定・変更・解除、IndexedDB暗号化保存、ロック時の通知非表示、カメラQRペアリング、Ably受信、返信要求
 - GitHub Actions：Android debug APK のビルド、PWA の GitHub Pages 公開
 
 **このブランチの修正は実装・ビルド確認中です。実端末での Android・iPad の全シナリオや、ユーザーの GAS / Ably アカウントを使った実通信はまだ検証されていません。** リリース済み・本番動作保証済みとは扱わないでください。
