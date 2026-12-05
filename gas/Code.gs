@@ -189,7 +189,8 @@ function sheet_(name, headers) {
 }
 function findRow_(sheet, header, value) {
   const col = headerIndex_(sheet, header);
-  const values = sheet.getRange(2, col, Math.max(0, sheet.getLastRow() - 1), 1).getValues();
+  if (sheet.getLastRow() < 2) return 0;
+  const values = sheet.getRange(2, col, sheet.getLastRow() - 1, 1).getValues();
   const i = values.findIndex(row => String(row[0]) === String(value));
   return i < 0 ? 0 : i + 2;
 }
