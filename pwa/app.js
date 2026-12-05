@@ -1,6 +1,6 @@
 import { deriveKey, deriveLocalKey, seal, open, randomId, sha256 } from "./crypto.js";
 import {
-  put, get, list, remove, hasEvent, replaceProtectedData
+  put, get, list, remove, hasEvent, replaceProtectedData, clearAll
 } from "./store.js";
 import { RealtimeBridge } from "./realtime.js";
 
@@ -517,6 +517,24 @@ async function startQrScanner() {
   }
 }
 
+async function resetLocalData() {
+  const confirmed = window.confirm(
+    "通知履歴・このiPadのペアリング情報・保存済み認証情報をすべて削除します。削除後はAndroidから新しくペアリングし直す必要があります。続行しますか？"
+  );
+  if (!confirmed) return;
+  try {
+    await stopQrScanner();
+    bridge?.close();
+    bridge = null;
+    key = null;
+    credential = null;
+    await clearAll();
+    window.location.reload();
+  } catch (error) {
+    state.textContent = "初期化に失敗しました: " + error.message;
+  }
+}
+
 async function lockApplication() {
   if (securityMode !== "password") return;
   sessionGeneration += 1;
@@ -545,6 +563,7 @@ query("#initialSecurityMode").addEventListener("change", () => {
 });
 query("#setupButton").addEventListener("click", setupProtection);
 query("#unlockButton").addEventListener("click", unlockApplication);
+query("#resetButton").addEventListener("click", resetLocalData);
 query("#lockButton").addEventListener("click", lockApplication);
 query("#savePasswordButton").addEventListener("click", saveNewPassword);
 query("#disablePasswordButton").addEventListener("click", disablePassword);
