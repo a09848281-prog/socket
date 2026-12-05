@@ -1,4 +1,4 @@
-/**
+/** 
  * Android Notification Bridge - GAS authority.
  * Store only credential hashes and pairing metadata in Sheets.
  */
@@ -46,7 +46,7 @@ function dispatch_(r) {
 
 function createPairing_(r) {
   requireStrings_(r, ["pairingId", "androidDeviceId", "codeHash", "approvalSecretHash", "androidCredentialHash"]);
-  assertId_(r.pairingId);
+  assertPairingId_(r.pairingId);
   assertId_(r.androidDeviceId);
   rateLimit_("paircreate:" + r.androidDeviceId, 5, 60);
   assertHash_(r.codeHash);
@@ -67,7 +67,7 @@ function createPairing_(r) {
 
 function requestPairing_(r) {
   requireStrings_(r, ["pairingId", "code", "pwaDeviceId", "pwaCredentialHash"]);
-  assertId_(r.pairingId);
+  assertPairingId_(r.pairingId);
   assertId_(r.pwaDeviceId);
   rateLimit_("pairrequest:" + r.pairingId, 8, 60);
   assertHash_(r.pwaCredentialHash);
@@ -114,7 +114,7 @@ function pendingPairing_(r) {
 
 function approvePairing_(r) {
   requireStrings_(r, ["pairingId", "approvalSecret"]);
-  assertId_(r.pairingId);
+  assertPairingId_(r.pairingId);
   const sheet = pairingSheet_();
   const row = findRow_(sheet, "pairingId", r.pairingId);
   if (!row) throw new BridgeError_("pairing_not_found");
@@ -137,7 +137,7 @@ function approvePairing_(r) {
 
 function pairingStatus_(r) {
   requireStrings_(r, ["pairingId", "pwaCredential"]);
-  assertId_(r.pairingId);
+  assertPairingId_(r.pairingId);
   const sheet = pairingSheet_();
   const row = findRow_(sheet, "pairingId", r.pairingId);
   if (!row) throw new BridgeError_("pairing_not_found");
@@ -296,8 +296,9 @@ function expirePairings_(sheet, now) {
   const statusColumn = headerIndex_(sheet, "status");
   const expiryColumn = headerIndex_(sheet, "expiresAt");
   for (let row = 2; row <= sheet.getLastRow(); row++) {
-    if (sheet.getRange(row, statusColumn).getValue() === "created" &&
-        Number(sheet.getRange(row, expiryColumn).getValue()) < now) {
+    const status = sheet.getRange(row, statusColumn).getValue();
+    const expiresAt = Number(sheet.getRange(row, expiryColumn).getValue());
+    if (status !== "approved" && status !== "expired" && expiresAt < now) {
       sheet.getRange(row, statusColumn).setValue("expired");
     }
   }
@@ -348,6 +349,14 @@ function requireStrings_(object, names) {
   names.forEach((name) => {
     if (typeof object[name] !== "string" || !object[name]) throw new BridgeError_("invalid_request");
   });
+}
+
+function assertPairingId_(value) {
+  // New IDs are 11 URL-safe characters (8 random bytes). Accept legacy longer IDs
+  // already issued by older app versions so an in-flight 10-minute pairing can finish.
+  if (typeof value !== "string" || !/^[A-Za-z0-9_-]{8,128}$/.test(value)) {
+    throw new BridgeError_("invalid_pairing_id");
+  }
 }
 
 function assertId_(value) {
