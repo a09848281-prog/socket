@@ -100,7 +100,7 @@ Pages workflow は Repository Variable GAS_API_URL から pwa/config.js を自�
 4. ZIP を展開して app-debug.apk を Android スマートフォンへ移します。
 5. Android の設定で、必要に応じてこの APK のインストールを許可してインストールします。
 
-Android workflow も Repository Variable GAS_API_URL を読み込みます。未登録の場合はコンパイル確認用 APK を警告付きで作成しますが、接続先が空なのでペアリングはできません。実際に使う APK を作る前に必ず変数を登録し、Actions を再実行してください。
+Android workflow は安定版の Android SDK API 36 を使います。Android workflow も Repository Variable GAS_API_URL を読み込みます。未登録の場合はコンパイル確認用 APK を警告付きで作成しますが、接続先が空なのでペアリングはできません。実際に使う APK を作る前に必ず変数を登録し、Actions を再実行してください。
 
 ### Android Studio でローカルビルドする方法
 
@@ -150,7 +150,7 @@ local.properties は Git 管理対象外です。Ably API key はここにも入
 | authentication_failed | 古い PWA データや端末資格情報を使っていないか |
 | PWAで GAS 接続エラー | Repository Variable、/exec URL、Apps Script の公開範囲、Safari のネットワーク/CORS |
 | Pages workflow が失敗 | Settings → Pages の Source が GitHub Actions か、GAS_API_URL が登録済みか |
-| APK workflow が失敗 | Android SDK 37、Gradle / Kotlin / AGP のビルドログ |
+| APK workflow が失敗 | Android SDK API 36、Gradle / Kotlin / AGP のビルドログ |
 
 Apps Script の Content Service はリダイレクトします。PWA の実ブラウザから POST が成功することを確認してください。CORS エラーを回避するために no-cors を使ったり、資格情報・トークンを JSONP で返したりしないでください。CORS が通らない場合は、資格情報を安全に検証できる CORS 対応の認証 API が別途必要です。
 
