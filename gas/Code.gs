@@ -268,7 +268,10 @@ function capabilityFor_(role, namespace) {
     [acks]: ["publish", "subscribe"]
   });
   if (role === "pwa") return JSON.stringify({
-    [notifications]: ["subscribe"],
+    // push-subscribe on * permits this authenticated PWA to manage only its
+    // own Ably browser registration; channel access remains namespace-scoped.
+    "*": ["push-subscribe"],
+    [notifications]: ["subscribe", "push-subscribe"],
     [commands]: ["publish"],
     [acks]: ["publish", "subscribe"]
   });
