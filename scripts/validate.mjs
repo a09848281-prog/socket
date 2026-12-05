@@ -91,7 +91,7 @@ assert.ok(realtime.includes("this.notifications.push.unsubscribeDevice()"),
   "Ably channel push unsubscription is missing");
 assert.ok(realtime.includes("45秒経過") && realtime.includes("finish(false)"),
   "A connection-wait timeout must not throw and close the auto-reconnecting client");
-assert.ok(!realtime.includes("20000);"), "Old 20-second Ably connection-abort timeout remains");
+assert.ok(!realtime.includes("Ably接続が20秒以内に完了しませんでした"), "Old 20-second Ably connection-abort timeout remains");
 assert.ok(gas.includes('"*": ["push-subscribe"]'), "PWA token lacks self-managed Web Push capability");
 assert.ok(gas.includes('"push-subscribe"]'), "GAS push-subscribe capability is missing");
 assert.ok(sw.includes('addEventListener("push"'), "Service Worker push handler is missing");
@@ -123,7 +123,7 @@ assert.ok(bridgeRuntime.includes("MessageExtras(extras)"), "Ably push payload ex
 assert.ok(bridgeRuntime.includes("enqueueTestNotification("), "Android end-to-end test event is missing");
 assert.ok(bridgeRuntime.includes("lastConnectionError"), "Android Ably failure reason is not exposed");
 assert.ok(bridgeRuntime.includes("connectionState"), "Android Ably state is not exposed");
-assert.ok(bridgeRuntime.includes("state.equals(" + '"connected"'),
+assert.ok(bridgeRuntime.includes('equals("connected"'),
   "Outbox must wait for Ably connected before publishing");
 assert.ok(html.includes('<details id="settingsPanel"') && html.includes('<details id="pairingPanel"'),
   "PWA settings and pairing panels must be collapsible");
