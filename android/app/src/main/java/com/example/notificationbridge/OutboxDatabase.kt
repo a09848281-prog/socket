@@ -5,7 +5,7 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
-/** SQLite-backed durable outbox; records remain until a receiver ACK is received. */
+/** SQLite-backed durable outbox; events remain until a receiver ACK is received. */
 class OutboxDatabase(context: Context) :
     SQLiteOpenHelper(context, "notification_bridge_outbox.db", null, 1), OutboxStore {
 
@@ -31,7 +31,7 @@ class OutboxDatabase(context: Context) :
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        // Version 1 is the first durable schema.
+        // Add explicit migrations here when the schema version changes.
     }
 
     override fun due(nowEpochMs: Long): List<OutboxRecord> {
