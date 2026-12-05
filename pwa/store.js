@@ -90,3 +90,18 @@ export async function replaceProtectedData({ credential, events, mode, salt, loc
     transaction.onabort = () => reject(transaction.error || new Error("protection_update_aborted"));
   });
 }
+
+
+// Delete all local metadata and notification history. Used only after explicit
+// confirmation when the user has forgotten the password and must pair again.
+export async function clearAll() {
+  const database = await db();
+  return new Promise((resolve, reject) => {
+    const transaction = database.transaction(["meta", "events"], "readwrite");
+    transaction.objectStore("meta").clear();
+    transaction.objectStore("events").clear();
+    transaction.oncomplete = () => resolve();
+    transaction.onerror = () => reject(transaction.error || new Error("local_reset_failed"));
+    transaction.onabort = () => reject(transaction.error || new Error("local_reset_aborted"));
+  });
+}
