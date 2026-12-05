@@ -10,13 +10,15 @@ data class OutboxRecord(
     val createdAtEpochMs: Long,
     val attempts: Int = 0,
     val nextAttemptAtEpochMs: Long = createdAtEpochMs,
-    val awaitingAck: Boolean = false
+    val awaitingAck: Boolean = false,
+    val pushAttempted: Boolean = false
 )
 
 interface OutboxStore {
     fun due(nowEpochMs: Long): List<OutboxRecord>
     fun save(record: OutboxRecord)
     fun defer(eventId: String, nextAttemptAtEpochMs: Long)
+    fun markPushAttempted(eventId: String)
     fun acknowledge(eventId: String)
     fun failPermanently(eventId: String, reason: String)
 }
