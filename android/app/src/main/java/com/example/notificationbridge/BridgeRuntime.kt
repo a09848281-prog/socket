@@ -36,9 +36,16 @@ object BridgeRuntime {
     @Volatile var lastConnectionError: String? = null
         private set
 
-    fun diagnosticText(): String =
-        if (lastConnectionError.isNullOrBlank()) connectionState
-        else "$connectionState — $lastConnectionError"
+    fun diagnosticText(): String {
+        val channelStates = listOfNotNull(
+            notificationChannel?.let { "通知=${it.state}" },
+            ackChannel?.let { "ACK=${it.state}" },
+            commandChannel?.let { "返信=${it.state}" }
+        )
+        val channelSummary = if (channelStates.isEmpty()) "" else " [" + channelStates.joinToString(", ") + "]"
+        val error = if (lastConnectionError.isNullOrBlank()) "" else " — $lastConnectionError"
+        return connectionState + channelSummary + error
+    }
 
     fun enqueueTestNotification(context: Context) {
         val now = System.currentTimeMillis()
@@ -293,7 +300,8 @@ object BridgeRuntime {
                     channel.publish(message)
                     // Keep the encrypted original until the PWA confirms it saved the event.
                     store.defer(record.eventId, now + ACK_TIMEOUT_MS)
-                } catch (_: Exception) {
+                } catch (error: Exception) {
+                    lastConnectionError = error.message ?: error.javaClass.simpleName
                     // A damaged record is bounded by the same retry budget. The
                     // outer guard below keeps the scheduled ticker alive if SQLite fails.
                     retry.onPublishFailure(record, now)
