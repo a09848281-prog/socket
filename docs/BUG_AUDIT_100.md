@@ -55,7 +55,7 @@
 | 38 | PWA HTMLにAbly Pushプラグインがロードされていない | v2 Push CDNを追加 |
 | 39 | PWAでブラウザーPush登録を行う処理がない | push.activateを追加 |
 | 40 | PWAブラウザーが通知channelのPush購読をしていない | channel.push.subscribeDeviceを追加 |
-| 41 | GASのPWA tokenにpush-subscribe capabilityがない | 自分の登録・購読専用capabilityを追加 |
+| 41 | GASのPWA tokenにpush-subscribe capabilityがない | ペアごとのnotifications channelに限定して追加 |
 | 42 | Androidが通常のAbly messageしか送り、extras.pushを付けていない | created通知にPush payloadを追加 |
 | 43 | Service Workerがpushイベントを受けて通知表示しない | pushイベントとshowNotificationを追加 |
 | 44 | 通知タップ時にPWAを開く処理がない | notificationclickを追加 |
@@ -133,3 +133,10 @@
 - 実機試験は未実施。CI成功は実機のPush到達・バックグラウンド継続を証明しない。
 
 **リリース判定：** Android 13実機とiPad 9実機で、#56–100のうちPush/接続/FGS関連の必須項目を通過するまで安定版とは判定しない。
+
+
+## 追加の再点検（PR #4作業中）
+
+- PWA v2 `channel.subscribe()` が返すattach Promiseを旧コードが無視していた。通知チャネルやACKチャネルだけがattach失敗した場合に、未処理Promise rejectionとなり、全体のAbly接続状態だけでは理由を区別できなかった。v1.6.0ではPromiseをcatchし、`notifications_attach_failed` / `acks_attach_failed` として表示する。
+- PWA tokenに全channel向け`push-subscribe`を追加していたため、必要な権限を超えていた。v1.6.0ではペア固有の`<namespace>.notifications`のみに絞った。API key側の`*`はトークン発行上限として必要だが、発行されるtokenは単一channel scope。
+- Androidの診断表示にconnectionだけでなくnotifications / ACK / commands channelのstateを併記し、publish失敗理由も表示する。
