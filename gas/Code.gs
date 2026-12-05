@@ -48,6 +48,7 @@ function createPairing_(r) {
   requireStrings_(r, ["pairingId", "androidDeviceId", "codeHash", "approvalSecretHash", "androidCredentialHash"]);
   assertId_(r.pairingId);
   assertId_(r.androidDeviceId);
+  rateLimit_("paircreate:" + r.androidDeviceId, 5, 60);
   assertHash_(r.codeHash);
   assertHash_(r.approvalSecretHash);
   assertHash_(r.androidCredentialHash);
@@ -68,6 +69,7 @@ function requestPairing_(r) {
   requireStrings_(r, ["pairingId", "code", "pwaDeviceId", "pwaCredentialHash"]);
   assertId_(r.pairingId);
   assertId_(r.pwaDeviceId);
+  rateLimit_("pairrequest:" + r.pairingId, 8, 60);
   assertHash_(r.pwaCredentialHash);
 
   const sheet = pairingSheet_();
