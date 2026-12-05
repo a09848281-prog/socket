@@ -1,4 +1,4 @@
-const CACHE = "notification-bridge-shell-v3";
+const CACHE = "notification-bridge-shell-v4";
 const SHELL = [
   "./",
   "./index.html",
