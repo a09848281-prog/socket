@@ -20,6 +20,7 @@ import com.google.zxing.qrcode.QRCodeWriter
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import org.json.JSONObject
 import java.security.SecureRandom
+import java.util.Locale
 import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
@@ -135,7 +136,7 @@ class MainActivity : Activity() {
         val deviceId = secureStore.get("androidDeviceId") ?: GasApi.randomToken()
         val credential = secureStore.get("androidCredential") ?: GasApi.randomToken()
         val pairingId = GasApi.randomToken(8)
-        val code = String.format("%08d", SecureRandom().nextInt(100_000_000))
+        val code = String.format(Locale.US, "%08d", SecureRandom().nextInt(100_000_000))
         val approvalSecret = GasApi.randomToken()
 
         secureStore.put("androidDeviceId", deviceId)
@@ -180,7 +181,7 @@ class MainActivity : Activity() {
             .toString()
 
         try {
-            val hints = mapOf(
+            val hints = hashMapOf<EncodeHintType, Any>(
                 EncodeHintType.MARGIN to 1,
                 EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.M
             )
