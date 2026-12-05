@@ -309,10 +309,12 @@ function upsertDevice_(deviceId, role, credentialHash, namespace) {
 
   if (!row) {
     const headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
-    if (!headers.every((header) => Object.prototype.hasOwnProperty.call(valuesByHeader, header))) {
+    if (!Object.keys(valuesByHeader).every((header) => headers.includes(header))) {
       throw new BridgeError_("schema_error");
     }
-    sheet.appendRow(headers.map((header) => valuesByHeader[header]));
+    sheet.appendRow(headers.map((header) =>
+      Object.prototype.hasOwnProperty.call(valuesByHeader, header) ? valuesByHeader[header] : ""
+    ));
     return;
   }
 
