@@ -66,7 +66,9 @@ object BridgeRuntime {
                     if (message.name == "notification.ack") {
                         val eventId = toJson(message.data).optString("eventId")
                         if (eventId.isNotBlank()) {
-                            worker.execute { database?.acknowledge(eventId) }
+                            worker.execute {
+                                runCatching { database?.acknowledge(eventId) }
+                            }
                         }
                     }
                 }
@@ -74,7 +76,16 @@ object BridgeRuntime {
                 commandChannel?.subscribe { message ->
                     if (message.name == "reply.requested") {
                         val command = toJson(message.data)
-                        worker.execute { handleReply(command) }
+                        worker.execute {
+                            runCatching { handleReply(command) }
+                                .onFailure { error ->
+                                    publishReplyResult(
+                                        command.optString("commandId"),
+                                        "reply_failed",
+                                        error.message
+                                    )
+                                }
+                        }
                     }
                 }
 
@@ -177,17 +188,27 @@ object BridgeRuntime {
     private fun handleReply(command: JSONObject) {
         val service = activeService
         val commandId = command.optString("commandId")
-        val result = if (service == null) "android_unavailable" else service.handleReplyCommand(command)
+        val result = if (service == null) {
+            "android_unavailable"
+        } else {
+            runCatching { service.handleReplyCommand(command) }.getOrDefault("reply_failed")
+        }
+        publishReplyResult(commandId, result, null)
+    }
+
+    private fun publishReplyResult(commandId: String, status: String, reason: String?) {
+        if (commandId.isBlank()) return
         try {
             ackChannel?.publish(
                 "reply.result",
                 JSONObject()
                     .put("commandId", commandId)
-                    .put("status", result)
+                    .put("status", status)
                     .put("completedAt", System.currentTimeMillis())
+                    .put("reason", reason ?: JSONObject.NULL)
             )
         } catch (_: Exception) {
-            // The native action is idempotency-protected; losing the result must not repeat it.
+            // A lost result must never repeat a native RemoteInput action.
         }
     }
 
