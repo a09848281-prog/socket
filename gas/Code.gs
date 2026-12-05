@@ -18,7 +18,7 @@ function doPost(e) {
     if (!request || typeof request.action !== "string") throw new BridgeError_("invalid_request");
 
     // Do not hold the global spreadsheet lock during the outbound Ably HTTP request.
-    const unlockedActions = ["health", "token.issue", "pairing.pending"];
+    const unlockedActions = ["health", "token.issue"];
     return unlockedActions.includes(request.action)
       ? dispatch_(request)
       : withLock_(() => dispatch_(request));
@@ -90,9 +90,20 @@ function requestPairing_(r) {
   const row = findRow_(sheet, "pairingId", r.pairingId);
   if (!row) throw new BridgeError_("pairing_not_found");
   const pairing = rowToObject_(sheet, row);
-  if (pairing.status !== "created") throw new BridgeError_("pairing_unavailable");
   if (Number(pairing.expiresAt) < Date.now()) throw new BridgeError_("pairing_expired");
-  if (!constantTimeEqual_(sha256_(r.code), pairing.codeHash)) throw new BridgeError_("pairing_invalid");
+  if (!constantTimeEqual_(sha256_(r.code), String(pairing.codeHash))) {
+    throw new BridgeError_("pairing_invalid");
+  }
+
+  // Idempotent retry: after a timeout, the PWA may repeat the same request.
+  // Accept it only when both the PWA device ID and its credential hash match.
+  if (pairing.status === "pending_approval") {
+    const samePwa = String(pairing.pwaDeviceId) === r.pwaDeviceId &&
+      constantTimeEqual_(String(pairing.pwaCredentialHash), r.pwaCredentialHash);
+    if (!samePwa) throw new BridgeError_("pairing_unavailable");
+    return json_({ ok: true, status: "pending_approval", retry: true });
+  }
+  if (pairing.status !== "created") throw new BridgeError_("pairing_unavailable");
 
   sheet.getRange(row, headerIndex_(sheet, "pwaDeviceId")).setValue(r.pwaDeviceId);
   sheet.getRange(row, headerIndex_(sheet, "pwaCredentialHash")).setValue(r.pwaCredentialHash);
@@ -151,11 +162,24 @@ function approvePairing_(r) {
   const row = findRow_(sheet, "pairingId", r.pairingId);
   if (!row) throw new BridgeError_("pairing_not_found");
   const p = rowToObject_(sheet, row);
+  const suppliedSecretHash = sha256_(r.approvalSecret);
+  if (!constantTimeEqual_(suppliedSecretHash, String(p.approvalSecretHash))) {
+    throw new BridgeError_("approval_denied");
+  }
+
+  // If Android timed out after a successful approval, the retry returns the
+  // same namespace instead of turning a completed pairing into a visible error.
+  if (p.status === "approved") {
+    const approvedDevice = device_(p.androidDeviceId);
+    if (approvedDevice.status !== "active" ||
+        String(approvedDevice.namespace) !== String(p.namespace)) {
+      throw new BridgeError_("device_revoked");
+    }
+    return json_({ ok: true, namespace: p.namespace, retry: true });
+  }
+
   if (p.status !== "pending_approval" || Number(p.expiresAt) < Date.now()) {
     throw new BridgeError_("pairing_unavailable");
-  }
-  if (!constantTimeEqual_(sha256_(r.approvalSecret), p.approvalSecretHash)) {
-    throw new BridgeError_("approval_denied");
   }
 
   const namespace = "bridge." + Utilities.getUuid().replace(/-/g, "");
@@ -226,18 +250,15 @@ function capabilityFor_(role, namespace) {
   const notifications = namespace + ".notifications";
   const commands = namespace + ".commands";
   const acks = namespace + ".acks";
-  const sync = namespace + ".sync";
   if (role === "android") return JSON.stringify({
-    [notifications]: ["publish", "subscribe"],
+    [notifications]: ["publish"],
     [commands]: ["subscribe"],
-    [acks]: ["publish", "subscribe"],
-    [sync]: ["publish", "subscribe"]
+    [acks]: ["publish", "subscribe"]
   });
   if (role === "pwa") return JSON.stringify({
     [notifications]: ["subscribe"],
     [commands]: ["publish"],
-    [acks]: ["publish", "subscribe"],
-    [sync]: ["publish", "subscribe"]
+    [acks]: ["publish", "subscribe"]
   });
   throw new BridgeError_("invalid_role");
 }
@@ -276,9 +297,28 @@ function requestAblyToken_(clientId, capability) {
 function upsertDevice_(deviceId, role, credentialHash, namespace) {
   const sheet = devicesSheet_();
   const row = findRow_(sheet, "deviceId", deviceId);
-  const values = [deviceId, role, credentialHash, namespace, "active", Date.now(), ""];
-  if (row) sheet.getRange(row, 1, 1, values.length).setValues([values]);
-  else sheet.appendRow(values);
+  const valuesByHeader = {
+    deviceId,
+    role,
+    credentialHash,
+    namespace,
+    status: "active",
+    pairedAt: Date.now(),
+    revokedAt: ""
+  };
+
+  if (!row) {
+    const headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
+    if (!headers.every((header) => Object.prototype.hasOwnProperty.call(valuesByHeader, header))) {
+      throw new BridgeError_("schema_error");
+    }
+    sheet.appendRow(headers.map((header) => valuesByHeader[header]));
+    return;
+  }
+
+  Object.keys(valuesByHeader).forEach((header) => {
+    sheet.getRange(row, headerIndex_(sheet, header)).setValue(valuesByHeader[header]);
+  });
 }
 
 function device_(deviceId) {
