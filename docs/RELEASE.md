@@ -3,7 +3,7 @@
 ## 事前条件
 
 - GAS が /exec URL でデプロイ済み
-- Repository Variable GAS_API_URL が登録済み
+- Repository Variable GAS_API_URL が登録済み（Android のコンパイル確認だけなら未登録でも実行しますが、生成APKは接続できません）
 - Repository Settings → Pages → Source が GitHub Actions
 - Android SDK 37 / Gradle 9.6 / JDK 17 のビルド環境
 
