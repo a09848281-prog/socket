@@ -90,7 +90,7 @@ assert.ok(realtime.includes("pushServiceWorkerUrl"), "Ably service worker URL is
 assert.ok(realtime.includes("this.client.push.activate()"), "Ably browser push activation is missing");
 assert.ok(realtime.includes("channel.subscribe(listener)"),
   "PWA must observe the Promise returned by Ably channel.subscribe");
-assert.ok(realtime.includes("label + \"_attach_failed\""),
+assert.ok(realtime.includes('label + "_attach_failed"'),
   "PWA must surface channel attach failures separately from connection failures");
 assert.ok(realtime.includes("this.notifications.push.subscribeDevice()"),
   "Ably channel push subscription is missing");
@@ -138,6 +138,10 @@ assert.ok(bridgeRuntime.includes("reconnectAttempts"), "Ably retry backoff count
 assert.ok(mainActivity.includes("handler.postDelayed(this, 2000)"),
   "Android Ably diagnostic status is not refreshed while visible");
 assert.ok(bridgeRuntime.includes("connectionState"), "Android Ably state is not exposed");
+assert.ok(bridgeRuntime.includes('notificationChannel?.let { "通知='),
+  "Android diagnostics must include notification channel state");
+assert.ok(bridgeRuntime.includes("catch (error: Exception) {"),
+  "Android outbox publish errors must be captured for diagnostics");
 assert.ok(bridgeRuntime.includes('equals("connected"'),
   "Outbox must wait for Ably connected before publishing");
 assert.ok(html.includes('<details id="settingsPanel"') && html.includes('<details id="pairingPanel"'),
