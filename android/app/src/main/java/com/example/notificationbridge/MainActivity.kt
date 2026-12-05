@@ -31,6 +31,7 @@ class MainActivity : Activity() {
     private lateinit var pairingView: TextView
     private lateinit var qrView: ImageView
     private lateinit var approveButton: Button
+    private lateinit var createButton: Button
     private var pendingPairingId: String? = null
     private var pollTask: Runnable? = null
 
@@ -61,7 +62,7 @@ class MainActivity : Activity() {
         }
         layout.addView(permissionButton)
 
-        val createButton = Button(this).apply {
+        createButton = Button(this).apply {
             text = "ペアリングを開始"
             setOnClickListener { createPairing() }
         }
@@ -100,6 +101,7 @@ class MainActivity : Activity() {
             statusView.text = "GAS_API_URLが未設定です。android/local.propertiesを設定してください。"
         } else {
             statusView.text = "GAS設定済み。通知へのアクセスを許可してからペアリングを開始してください。"
+            restorePendingPairing()
             startPendingPolling()
         }
     }
@@ -118,12 +120,28 @@ class MainActivity : Activity() {
     private fun dp(value: Int): Int =
         (value * resources.displayMetrics.density).toInt()
 
-    private fun updatePermissionStatus() {
-        val enabled = Settings.Secure.getString(contentResolver, "enabled_notification_listeners")
+    private fun hasNotificationAccess(): Boolean =
+        Settings.Secure.getString(contentResolver, "enabled_notification_listeners")
             ?.contains(packageName) == true
-        if (!enabled) {
+
+    private fun updatePermissionStatus() {
+        if (!hasNotificationAccess()) {
             statusView.text = "通知へのアクセスが未許可です。上のボタンから許可してください。"
         }
+    }
+
+    private fun restorePendingPairing() {
+        val pairingId = secureStore.get("pairingId") ?: return
+        val code = secureStore.get("pairingCode") ?: return
+        val approvalSecret = secureStore.get("approvalSecret") ?: return
+        if (approvalSecret.isBlank()) return
+
+        pendingPairingId = pairingId
+        pairingView.text = "短いペアリングID: $pairingId\\n8桁コード: $code\\n\\niPadのPWAでQRコードを読み取ってください。"
+        showPairingQr(pairingId, code)
+        createButton.isEnabled = false
+        createButton.text = "ペアリング待機中"
+        statusView.text = "前回のペアリング要求を復元しました。"
     }
 
     private fun createPairing() {
@@ -131,6 +149,13 @@ class MainActivity : Activity() {
             statusView.text = "GAS_API_URLが未設定です。"
             return
         }
+        if (!hasNotificationAccess()) {
+            statusView.text = "先に「通知へのアクセスを設定」からNotification Bridgeを許可してください。"
+            return
+        }
+        if (!createButton.isEnabled) return
+        createButton.isEnabled = false
+        createButton.text = "ペアリング作成中"
         // 8 random bytes produce an 11-character URL-safe pairing ID.
         // Device IDs and credentials remain 256-bit random values.
         val deviceId = secureStore.get("androidDeviceId") ?: GasApi.randomToken()
@@ -160,13 +185,16 @@ class MainActivity : Activity() {
                     .put("approvalSecretHash", GasApi.sha256(approvalSecret))
                     .put("androidCredentialHash", GasApi.sha256(credential)))
                 runOnUiThread {
+                    createButton.text = "ペアリング待機中"
                     statusView.text = "QRコードをiPadで読み取ってください。有効期限は10分です。"
                     startPendingPolling()
                 }
             } catch (error: Exception) {
                 runOnUiThread {
-                    statusView.text = "ペアリング開始失敗: ${error.message}"
-                    qrView.visibility = View.GONE
+                    statusView.text = "ペアリング開始失敗: ${error.message}。通信結果が不明なため、表示中のQRは消さずに状態を再確認します。"
+                    createButton.isEnabled = true
+                    createButton.text = "新しいペアリングを発行"
+                    startPendingPolling()
                 }
             }
         }
@@ -182,7 +210,8 @@ class MainActivity : Activity() {
 
         try {
             val hints = hashMapOf<EncodeHintType, Any>(
-                EncodeHintType.MARGIN to 1,
+                // QR readers require a clear quiet zone around all four edges.
+                EncodeHintType.MARGIN to 4,
                 EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.M
             )
             val matrix = QRCodeWriter().encode(
@@ -255,7 +284,11 @@ class MainActivity : Activity() {
                                     clearPairingSecrets()
                                     qrView.visibility = View.GONE
                                     approveButton.visibility = View.GONE
+                                    createButton.isEnabled = true
+                                    createButton.text = "新しいペアリングを開始"
                                     statusView.text = "コードの有効期限が切れました。もう一度ペアリングを開始してください。"
+                                    pollTask = null
+                                    return@runOnUiThread
                                 }
                             }
                             handler.postDelayed(this, 3000)
@@ -294,6 +327,8 @@ class MainActivity : Activity() {
                     approveButton.visibility = View.GONE
                     qrView.visibility = View.GONE
                     pairingView.text = "ペアリング完了"
+                    createButton.text = "再ペアリングを開始"
+                    createButton.isEnabled = true
                     statusView.text = "ペアリング完了。Androidの通知サービスを接続します。"
                     NotificationRelayService.instance?.let { BridgeRuntime.restart(it) }
                 }
