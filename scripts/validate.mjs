@@ -74,4 +74,58 @@ const appVersion = pagesWorkflow.match(/appVersion: "([^"]+)"/)?.[1];
 assert.equal(versionName, appVersion, "Android and PWA runtime versions must match");
 
 assert.ok(exists("tests/protocol.test.mjs"), "Protocol unit tests are missing");
+
+// v1.6.0: Web Push path must include each required layer.
+assert.ok(html.includes("push.umd.min-2.js"), "Ably Push v2 plugin is not loaded");
+assert.ok(html.includes('id="enablePushButton"') && html.includes('id="disablePushButton"'),
+  "PWA Web Push enable/disable controls are missing");
+assert.ok(app.includes("Notification.permission"), "PWA notification permission state is not inspected");
+assert.ok(app.includes("activeNamespace"), "Push activation must use an in-memory namespace");
+assert.ok(realtime.includes("plugins: { Push: window.AblyPushPlugin }"),
+  "Ably Push plugin is not installed on the Realtime client");
+assert.ok(realtime.includes("pushServiceWorkerUrl"), "Ably service worker URL is missing");
+assert.ok(realtime.includes("this.client.push.activate()"), "Ably browser push activation is missing");
+assert.ok(realtime.includes("this.notifications.push.subscribeDevice()"),
+  "Ably channel push subscription is missing");
+assert.ok(realtime.includes("this.notifications.push.unsubscribeDevice()"),
+  "Ably channel push unsubscription is missing");
+assert.ok(realtime.includes("45秒経過") && realtime.includes("finish(false)"),
+  "A connection-wait timeout must not throw and close the auto-reconnecting client");
+assert.ok(!realtime.includes("20000);"), "Old 20-second Ably connection-abort timeout remains");
+assert.ok(gas.includes('"*": ["push-subscribe"]'), "PWA token lacks self-managed Web Push capability");
+assert.ok(gas.includes('"push-subscribe"]'), "GAS push-subscribe capability is missing");
+assert.ok(sw.includes('addEventListener("push"'), "Service Worker push handler is missing");
+assert.ok(sw.includes('showNotification('), "Service Worker does not display pushed notifications");
+assert.ok(sw.includes('addEventListener("notificationclick"'), "Push click handler is missing");
+assert.ok(sw.includes('payload.data.eventId'), "Push duplicate-suppression tag is missing");
+
+// Android foreground relay and observable transport test.
+const manifest = read("android/app/src/main/AndroidManifest.xml");
+const mainActivity = read("android/app/src/main/java/com/example/notificationbridge/MainActivity.kt");
+const relayService = read("android/app/src/main/java/com/example/notificationbridge/RelayForegroundService.kt");
+const notificationService = read("android/app/src/main/java/com/example/notificationbridge/NotificationRelayService.kt");
+const bridgeRuntime = read("android/app/src/main/java/com/example/notificationbridge/BridgeRuntime.kt");
+assert.ok(manifest.includes('android:foregroundServiceType="specialUse"'),
+  "Android foreground service type is not declared");
+assert.ok(manifest.includes("FOREGROUND_SERVICE_SPECIAL_USE"),
+  "Android special-use foreground permission is missing");
+assert.ok(manifest.includes("PROPERTY_SPECIAL_USE_FGS_SUBTYPE"),
+  "Android special-use foreground subtype is missing");
+assert.ok(mainActivity.includes("常駐接続を開始") && mainActivity.includes("常駐接続を停止"),
+  "Android foreground relay start/stop controls are missing");
+assert.ok(mainActivity.includes("接続テスト通知を送信"), "Android transport test control is missing");
+assert.ok(relayService.includes("START_STICKY"), "Foreground relay restart policy is missing");
+assert.ok(relayService.includes("stopForeground(STOP_FOREGROUND_REMOVE)"),
+  "Foreground relay stop path is missing");
+assert.ok(notificationService.includes("requestRebind("),
+  "Notification listener rebind request is missing");
+assert.ok(bridgeRuntime.includes("MessageExtras(extras)"), "Ably push payload extras are not attached");
+assert.ok(bridgeRuntime.includes("enqueueTestNotification("), "Android end-to-end test event is missing");
+assert.ok(bridgeRuntime.includes("lastConnectionError"), "Android Ably failure reason is not exposed");
+assert.ok(bridgeRuntime.includes("connectionState"), "Android Ably state is not exposed");
+assert.ok(bridgeRuntime.includes("state.equals(" + '"connected"'),
+  "Outbox must wait for Ably connected before publishing");
+assert.ok(html.includes('<details id="settingsPanel"') && html.includes('<details id="pairingPanel"'),
+  "PWA settings and pairing panels must be collapsible");
+
 console.log(`Static release checks passed for version ${versionName}.`);
