@@ -1,48 +1,46 @@
 package com.example.notificationbridge
 
 import android.content.Context
-import android.os.Handler
-import android.os.Looper
 import io.ably.lib.realtime.AblyRealtime
 import io.ably.lib.rest.Auth
 import io.ably.lib.types.ClientOptions
 import org.json.JSONObject
 import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 
 /**
- * Owns the realtime client and durable outbox while Android's notification listener is connected.
- * All SQLite and publishing work is serialized on one background executor.
+ * Owns the Ably client and durable outbox while Android's notification listener is connected.
+ * SQLite, token HTTP calls, and publishing are serialized on one background executor.
  */
 object BridgeRuntime {
     private val worker = Executors.newSingleThreadScheduledExecutor()
-    private val mainHandler = Handler(Looper.getMainLooper())
 
     @Volatile private var realtime: AblyRealtime? = null
     @Volatile private var notificationChannel: io.ably.lib.realtime.Channel? = null
     @Volatile private var ackChannel: io.ably.lib.realtime.Channel? = null
     @Volatile private var commandChannel: io.ably.lib.realtime.Channel? = null
 
-    private var appContext: Context? = null
     private var activeService: NotificationRelayService? = null
     private var database: OutboxDatabase? = null
     private var reliableOutbox: ReliableOutbox? = null
-    private var retryTickerStarted = false
+    private var retryTicker: ScheduledFuture<*>? = null
 
     fun start(service: NotificationRelayService) {
-        activeService = service
-        appContext = service.applicationContext
         worker.execute {
-            val context = appContext ?: return@execute
+            activeService = service
+            stopRetryTicker()
+            closeClient()
+
+            val context = service.applicationContext
             val secureStore = SecureStore(context)
             val namespace = secureStore.get("namespace") ?: return@execute
             val deviceId = secureStore.get("androidDeviceId") ?: return@execute
             val credential = secureStore.get("androidCredential") ?: return@execute
             if (BuildConfig.GAS_API_URL.isBlank()) return@execute
 
-            closeClient()
-            database = database ?: OutboxDatabase(context)
-            reliableOutbox = reliableOutbox ?: ReliableOutbox(database!!)
+            val store = database ?: OutboxDatabase(context).also { database = it }
+            reliableOutbox = reliableOutbox ?: ReliableOutbox(store)
 
             try {
                 val options = ClientOptions().apply {
@@ -57,6 +55,7 @@ object BridgeRuntime {
                         ).getString("token")
                     }
                 }
+
                 val client = AblyRealtime(options)
                 realtime = client
                 notificationChannel = client.channels.get("$namespace.notifications")
@@ -65,8 +64,7 @@ object BridgeRuntime {
 
                 ackChannel?.subscribe { message ->
                     if (message.name == "notification.ack") {
-                        val data = toJson(message.data)
-                        val eventId = data.optString("eventId")
+                        val eventId = toJson(message.data).optString("eventId")
                         if (eventId.isNotBlank()) {
                             worker.execute { database?.acknowledge(eventId) }
                         }
@@ -84,6 +82,7 @@ object BridgeRuntime {
                 flushOutbox()
             } catch (_: Exception) {
                 closeClient()
+                stopRetryTicker()
             }
         }
     }
@@ -95,8 +94,9 @@ object BridgeRuntime {
 
     fun stop() {
         worker.execute {
+            stopRetryTicker()
             closeClient()
-            retryTickerStarted = false
+            activeService = null
         }
     }
 
@@ -108,12 +108,14 @@ object BridgeRuntime {
             val eventId = payload.optString("eventId")
             val type = payload.optString("type")
             if (eventId.isBlank() || type.isBlank()) return@execute
+
             val now = System.currentTimeMillis()
+            val encryptedPayload = SecureStore(context.applicationContext).encrypt(payload.toString())
             retry.enqueue(
                 OutboxRecord(
                     eventId = eventId,
                     type = type,
-                    payloadJson = payload.toString(),
+                    payloadJson = encryptedPayload,
                     createdAtEpochMs = now,
                     nextAttemptAtEpochMs = now
                 )
@@ -123,9 +125,8 @@ object BridgeRuntime {
     }
 
     private fun startRetryTicker() {
-        if (retryTickerStarted) return
-        retryTickerStarted = true
-        worker.scheduleWithFixedDelay(
+        if (retryTicker?.isCancelled == false && retryTicker?.isDone == false) return
+        retryTicker = worker.scheduleWithFixedDelay(
             { flushOutbox() },
             3,
             3,
@@ -133,10 +134,16 @@ object BridgeRuntime {
         )
     }
 
+    private fun stopRetryTicker() {
+        retryTicker?.cancel(false)
+        retryTicker = null
+    }
+
     private fun flushOutbox() {
         val channel = notificationChannel ?: return
         val store = database ?: return
         val retry = reliableOutbox ?: return
+        val secureStore = activeService?.applicationContext?.let(::SecureStore) ?: return
         val now = System.currentTimeMillis()
 
         store.due(now).forEach { record ->
@@ -144,13 +151,14 @@ object BridgeRuntime {
                 retry.onAcknowledgementTimeout(record, now)
                 return@forEach
             }
-            if (record.attempts >= 10) {
+            if (record.attempts >= MAX_ATTEMPTS) {
                 store.failPermanently(record.eventId, "retry_budget_exhausted")
                 return@forEach
             }
             try {
-                channel.publish(record.type, JSONObject(record.payloadJson))
-                // Keep the original event until the PWA confirms durable storage.
+                val payload = JSONObject(secureStore.decrypt(record.payloadJson))
+                channel.publish(record.type, payload)
+                // Keep the encrypted original until the PWA confirms it saved the event.
                 store.defer(record.eventId, now + ACK_TIMEOUT_MS)
             } catch (_: Exception) {
                 retry.onPublishFailure(record, now)
@@ -171,7 +179,7 @@ object BridgeRuntime {
                     .put("completedAt", System.currentTimeMillis())
             )
         } catch (_: Exception) {
-            // The native action is idempotency-protected; losing this result must not repeat it.
+            // The native action is idempotency-protected; losing the result must not repeat it.
         }
     }
 
@@ -195,4 +203,5 @@ object BridgeRuntime {
     }
 
     private const val ACK_TIMEOUT_MS = 15_000L
+    private const val MAX_ATTEMPTS = 10
 }
