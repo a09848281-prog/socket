@@ -108,7 +108,7 @@ Web Push を使う場合のみ必要です。通常の PWA 表示中に Ably で
 
 ### Ably Dashboard 側
 
-1. Ably Dashboard で対象アプリの API Keys を開き、PWA 用に発行する token の上限権限として `push-subscribe` をリソース `*` に許可します。GAS が発行する PWA token にも同じ自己登録権限を付与しています。API key 側に許可されていない capability は token 側で追加できません。
+1. Ably Dashboard で対象アプリの API Keys を開き、GASが使うAPI keyに `push-subscribe` をリソース `*` で許可します。これはAPI keyが発行できるtokenの上限です。GASがPWAへ発行する短期tokenは、ペアごとの `bridge.<ID>.notifications` チャンネルだけに `push-subscribe` を付けるように制限しています。API key側に許可されていないcapabilityはtoken側で追加できません。
 2. 対象アプリの Rules で新しい rule を作り、match expression を `*` にして Push notifications を有効にします。
 3. `*` は Ably の全 channel に一致します。現在の channel 名は `bridge.<UUID>.notifications` のようにドット区切りで、Ably の rule のワイルドカードはコロン区切りの segment で判定されます。そのため `bridge:*` では一致しません。今回の実装では Push payload を通知 channel の `notification.created` にだけ付けますが、`*` rule は全 channel を対象にする点に注意してください。
 4. 既存の Ably API key は削除・再発行せず、必要な capability だけを確認・追加してください。
