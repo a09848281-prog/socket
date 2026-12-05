@@ -58,6 +58,20 @@ function createPairing_(r) {
   expirePairings_(sheet, now);
   if (findRow_(sheet, "pairingId", r.pairingId)) throw new BridgeError_("pairing_exists");
 
+  // One Android identity can have only one live pairing request. This prevents
+  // overlapping QR codes from overwriting the local approval secret on Android.
+  const statusColumn = headerIndex_(sheet, "status");
+  const androidColumn = headerIndex_(sheet, "androidDeviceId");
+  const expiryColumn = headerIndex_(sheet, "expiresAt");
+  for (let row = 2; row <= sheet.getLastRow(); row++) {
+    const sameDevice = String(sheet.getRange(row, androidColumn).getValue()) === r.androidDeviceId;
+    const status = String(sheet.getRange(row, statusColumn).getValue());
+    const expiresAt = Number(sheet.getRange(row, expiryColumn).getValue());
+    if (sameDevice && (status === "created" || status === "pending_approval") && expiresAt >= now) {
+      sheet.getRange(row, statusColumn).setValue("expired");
+    }
+  }
+
   sheet.appendRow([
     r.pairingId, r.androidDeviceId, r.codeHash, r.approvalSecretHash,
     r.androidCredentialHash, "", "", "", "created", now + PAIRING_TTL_MS, "", now
@@ -91,24 +105,42 @@ function pendingPairing_(r) {
   assertId_(r.androidDeviceId);
   const sheet = pairingSheet_();
   const expectedHash = sha256_(r.androidCredential);
+  let approvedFallback = null;
+  let foundExpired = false;
+
   for (let row = sheet.getLastRow(); row >= 2; row--) {
     const p = rowToObject_(sheet, row);
     if (String(p.androidDeviceId) !== r.androidDeviceId) continue;
     if (!constantTimeEqual_(expectedHash, String(p.androidCredentialHash))) continue;
-    if (Number(p.expiresAt) < Date.now() && p.status !== "approved") {
-      return json_({ ok: true, status: "expired" });
-    }
+
     if (p.status === "approved") {
-      const d = device_(p.androidDeviceId);
-      return json_({ ok: true, status: "approved", namespace: d.namespace });
+      if (!approvedFallback) approvedFallback = p;
+      continue;
     }
-    return json_({
-      ok: true,
-      status: p.status,
-      pairingId: p.pairingId,
-      pwaDeviceId: p.pwaDeviceId || ""
-    });
+
+    if (p.status === "expired" || Number(p.expiresAt) < Date.now()) {
+      foundExpired = true;
+      continue;
+    }
+
+    if (p.status === "created" || p.status === "pending_approval") {
+      return json_({
+        ok: true,
+        status: p.status,
+        pairingId: p.pairingId,
+        pwaDeviceId: p.pwaDeviceId || ""
+      });
+    }
   }
+
+  // An expired retry must not hide a previously approved device connection.
+  if (approvedFallback) {
+    const device = device_(approvedFallback.androidDeviceId);
+    if (device.status === "active") {
+      return json_({ ok: true, status: "approved", namespace: device.namespace });
+    }
+  }
+  if (foundExpired) return json_({ ok: true, status: "expired" });
   throw new BridgeError_("pairing_not_found");
 }
 
@@ -145,8 +177,8 @@ function pairingStatus_(r) {
   if (!constantTimeEqual_(sha256_(r.pwaCredential), String(p.pwaCredentialHash))) {
     throw new BridgeError_("pairing_invalid");
   }
-  if (Number(p.expiresAt) < Date.now() && p.status !== "approved") {
-    throw new BridgeError_("pairing_expired");
+  if (p.status === "expired" || (Number(p.expiresAt) < Date.now() && p.status !== "approved")) {
+    return json_({ ok: true, status: "expired" });
   }
   if (p.status === "approved") return json_({ ok: true, status: "approved", namespace: p.namespace });
   return json_({ ok: true, status: p.status });
@@ -160,9 +192,20 @@ function issueToken_(r) {
   if (!constantTimeEqual_(sha256_(r.credential), String(device.credentialHash))) {
     throw new BridgeError_("authentication_failed");
   }
-  rateLimit_("token:" + r.deviceId, 20, 60);
+  // CacheService has no atomic increment; use the script lock only for the
+  // counter update, then release it before the outbound Ably HTTP request.
+  withLock_(() => rateLimit_("token:" + r.deviceId, 20, 60));
   const capability = capabilityFor_(device.role, device.namespace);
   const token = requestAblyToken_(device.deviceId, capability);
+
+  // Do not return a token if this device was revoked or re-paired while Ably
+  // was minting it. (Already-issued tokens expire within 15 minutes.)
+  const current = device_(r.deviceId);
+  if (current.status !== "active" ||
+      !constantTimeEqual_(String(current.credentialHash), String(device.credentialHash)) ||
+      String(current.namespace) !== String(device.namespace)) {
+    throw new BridgeError_("device_revoked");
+  }
   return json_({ ok: true, token: token.token, expires: token.expires, capability: token.capability });
 }
 
