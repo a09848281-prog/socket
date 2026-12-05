@@ -88,8 +88,14 @@ test("local connect wait timeout does not close the Ably client", async () => {
   const connected = await bridge.connect("bridge.test", 10);
 
   assert.equal(connected, false);
-  assert.equal(FakeRealtime.lastInstance.closed, false);
+  const client = FakeRealtime.lastInstance;
+  assert.equal(client.closed, false);
   assert.ok(states.some((state) => state.current === "connecting_timeout"));
+
+  // The listener must remain active so SDK recovery can report success later.
+  client.connection.emit("connected");
+  assert.equal(client.closed, false);
+  assert.ok(states.some((state) => state.current === "connected"));
   bridge.close();
 });
 
