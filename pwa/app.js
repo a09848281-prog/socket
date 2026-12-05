@@ -468,16 +468,9 @@ async function openApplication() {
     const pairingId = await get("meta", "pairingId");
     if (generation !== sessionGeneration || key !== activeKey) return;
 
-    if (namespace) {
-      query("#pairing").classList.add("hidden");
-      try {
-        await connect(namespace, deviceId);
-      } catch (error) {
-        if (generation === sessionGeneration && key === activeKey) {
-          state.textContent = "ロックは解除されましたが、サーバー接続に失敗しました: " + error.message;
-        }
-      }
-    } else if (pairingId) {
+    if (pairingId) {
+      // A pending re-pair takes priority over the previous namespace. Otherwise
+      // a reload would reconnect the old Android and never finish the new QR flow.
       let status = "pending";
       try {
         status = await checkPairing(deviceId, pairingId);
@@ -487,8 +480,30 @@ async function openApplication() {
         }
       }
       if (generation !== sessionGeneration || key !== activeKey) return;
+
+      // Keep the previous paired connection alive while the replacement device
+      // is waiting for its physical approval.
+      if (status !== "approved" && namespace) {
+        try {
+          await connect(namespace, deviceId);
+        } catch (error) {
+          if (generation === sessionGeneration && key === activeKey) {
+            state.textContent = "既存端末への再接続に失敗しました: " + error.message;
+          }
+        }
+      }
+      if (generation !== sessionGeneration || key !== activeKey) return;
       if (status !== "approved" && status !== "expired" && status !== "inactive") {
         startPairingPolling(deviceId, pairingId);
+      }
+    } else if (namespace) {
+      query("#pairing").classList.add("hidden");
+      try {
+        await connect(namespace, deviceId);
+      } catch (error) {
+        if (generation === sessionGeneration && key === activeKey) {
+          state.textContent = "ロックは解除されましたが、サーバー接続に失敗しました: " + error.message;
+        }
       }
     }
 
