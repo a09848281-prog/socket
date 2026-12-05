@@ -28,6 +28,8 @@ object BridgeRuntime {
     private var database: OutboxDatabase? = null
     private var reliableOutbox: ReliableOutbox? = null
     private var retryTicker: ScheduledFuture<*>? = null
+    private var reconnectTask: ScheduledFuture<*>? = null
+    private var reconnectAttempts = 0
 
     @Volatile var connectionState: String = "not_started"
         private set
@@ -57,6 +59,8 @@ object BridgeRuntime {
     fun start(service: NotificationRelayService) {
         worker.execute {
             activeService = service
+            reconnectTask?.cancel(false)
+            reconnectTask = null
             stopRetryTicker()
             closeClient()
 
@@ -105,7 +109,14 @@ object BridgeRuntime {
                     connectionState = state
                     lastConnectionError = change.reason?.message
                     if (state.equals("connected", ignoreCase = true)) {
-                        worker.execute { flushOutbox() }
+                        worker.execute {
+                            reconnectAttempts = 0
+                            reconnectTask?.cancel(false)
+                            reconnectTask = null
+                            flushOutbox()
+                        }
+                    } else if (state.equals("failed", ignoreCase = true)) {
+                        worker.execute { scheduleClientRestart(service) }
                     }
                 }
                 notificationChannel = client.channels.get("$namespace.notifications")
@@ -146,6 +157,7 @@ object BridgeRuntime {
                 lastConnectionError = error.message ?: error.javaClass.simpleName
                 closeClient()
                 stopRetryTicker()
+                scheduleClientRestart(service)
             }
         }
     }
@@ -158,6 +170,9 @@ object BridgeRuntime {
     fun stop() {
         worker.execute {
             stopRetryTicker()
+            reconnectTask?.cancel(false)
+            reconnectTask = null
+            reconnectAttempts = 0
             closeClient()
             activeService = null
             connectionState = "停止中"
@@ -206,6 +221,27 @@ object BridgeRuntime {
     private fun stopRetryTicker() {
         retryTicker?.cancel(false)
         retryTicker = null
+    }
+
+    /**
+     * The Ably SDK retries transient disconnected/suspended states itself.
+     * FAILED is terminal, so recreate the client with bounded exponential backoff.
+     */
+    private fun scheduleClientRestart(service: NotificationRelayService) {
+        if (reconnectTask?.isCancelled == false && reconnectTask?.isDone == false) return
+        reconnectAttempts = (reconnectAttempts + 1).coerceAtMost(5)
+        val delaySeconds = minOf(60L, 5L * (1L shl (reconnectAttempts - 1)))
+        connectionState = "再接続待機中（" + delaySeconds + "秒）"
+        reconnectTask = worker.schedule({
+            reconnectTask = null
+            val currentService = activeService
+            val enabled = runCatching {
+                SecureStore(service.applicationContext).get("foregroundEnabled") == "true"
+            }.getOrDefault(false)
+            if (currentService === service && enabled) {
+                start(service)
+            }
+        }, delaySeconds, TimeUnit.SECONDS)
     }
 
     private fun flushOutbox() {
