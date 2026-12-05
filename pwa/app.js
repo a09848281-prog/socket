@@ -406,7 +406,8 @@ async function updatePushSettingsUI() {
 
   const enable = query("#enablePushButton");
   const disable = query("#disablePushButton");
-  if (enable) enable.disabled = !supported || (isAppleMobile && !standalone) || (enabled && permission === "granted");
+  if (enable) enable.disabled = !supported || (isAppleMobile && !standalone) ||
+    permission === "denied" || (enabled && permission === "granted");
   if (disable) disable.disabled = !enabled;
 }
 
@@ -1076,6 +1077,13 @@ document.addEventListener("visibilitychange", () => {
   // leaves the foreground. The next visit requires the password again.
   if (document.visibilityState === "hidden" && securityMode === "password" && key) {
     lockApplication();
+  } else if (document.visibilityState === "visible" && key) {
+    // The user may have changed notification permission in iPad Settings
+    // while this Home Screen web app was suspended.
+    updatePushSettingsUI().catch((error) => {
+      const pushStatus = query("#pushStatus");
+      if (pushStatus) pushStatus.textContent = "通知設定の確認に失敗しました: " + error.message;
+    });
   }
 });
 
