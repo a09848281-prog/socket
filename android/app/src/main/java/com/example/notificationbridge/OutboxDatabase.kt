@@ -34,10 +34,38 @@ class OutboxDatabase(context: Context) :
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) {
             db.execSQL("ALTER TABLE outbox ADD COLUMN awaitingAck INTEGER NOT NULL DEFAULT 0")
+            // Earlier installs did not create the reply idempotency table.
+            db.execSQL(
+                """CREATE TABLE IF NOT EXISTS processed_commands (
+                    commandId TEXT PRIMARY KEY,
+                    processedAtEpochMs INTEGER NOT NULL
+                )""".trimIndent()
+            )
         }
     }
 
     override fun due(nowEpochMs: Long): List<OutboxRecord> {
+        // Failed payloads are operational records, not an archive. Prune them after
+        // 30 days so a long-running device does not grow the database forever.
+        val expiredPendingCutoff = nowEpochMs - MAX_PENDING_AGE_MS
+        writableDatabase.update(
+            "outbox",
+            ContentValues().apply {
+                put("status", "failed")
+                put("failureReason", "delivery_window_expired")
+                put("awaitingAck", 0)
+            },
+            "status='pending' AND createdAtEpochMs<?",
+            arrayOf(expiredPendingCutoff.toString())
+        )
+
+        val failedCutoff = nowEpochMs - FAILED_RECORD_RETENTION_MS
+        writableDatabase.delete(
+            "outbox",
+            "status='failed' AND createdAtEpochMs<?",
+            arrayOf(failedCutoff.toString())
+        )
+
         val records = mutableListOf<OutboxRecord>()
         readableDatabase.rawQuery(
             """SELECT eventId,type,payloadJson,createdAtEpochMs,attempts,nextAttemptAtEpochMs,awaitingAck
@@ -105,6 +133,14 @@ class OutboxDatabase(context: Context) :
     }
 
     fun claimCommand(commandId: String): Boolean {
+        // A replay older than the reply lifetime is not useful. Keep a bounded
+        // idempotency window while allowing the processed_commands table to age out.
+        val cutoff = System.currentTimeMillis() - COMMAND_RETENTION_MS
+        writableDatabase.delete(
+            "processed_commands",
+            "processedAtEpochMs<?",
+            arrayOf(cutoff.toString())
+        )
         val values = ContentValues().apply {
             put("commandId", commandId)
             put("processedAtEpochMs", System.currentTimeMillis())
@@ -112,5 +148,11 @@ class OutboxDatabase(context: Context) :
         return writableDatabase.insertWithOnConflict(
             "processed_commands", null, values, SQLiteDatabase.CONFLICT_IGNORE
         ) != -1L
+    }
+
+    private companion object {
+        const val MAX_PENDING_AGE_MS = 7L * 24 * 60 * 60 * 1000
+        const val FAILED_RECORD_RETENTION_MS = 30L * 24 * 60 * 60 * 1000
+        const val COMMAND_RETENTION_MS = 7L * 24 * 60 * 60 * 1000
     }
 }

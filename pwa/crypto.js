@@ -18,6 +18,15 @@ export async function deriveKey(password, salt) {
   );
 }
 
+// Passwordless mode keeps the database format encrypted, but its random key is
+// stored in this browser's IndexedDB. It is convenience protection, not a
+// defense against someone who can access the browser profile or this origin.
+export async function deriveLocalKey(secret) {
+  if (!secret || typeof secret !== "string") throw new Error("local_key_missing");
+  const material = await crypto.subtle.digest("SHA-256", enc.encode(secret));
+  return crypto.subtle.importKey("raw", material, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+}
+
 export async function seal(key, value) {
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const data = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, enc.encode(JSON.stringify(value)));
@@ -33,7 +42,7 @@ export async function open(key, value) {
   return JSON.parse(dec.decode(data));
 }
 
-// 32 random bytes = 256 bits. Replace Base64 characters without regex escaping hazards.
+// 32 random bytes = 256 bits.
 export const randomId = () =>
   b64(crypto.getRandomValues(new Uint8Array(32)))
     .replaceAll("+", "-")

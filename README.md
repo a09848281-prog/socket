@@ -1,16 +1,16 @@
 # Android Notification Bridge
 
-Android に届いた通知を、ペアリングした PWA へリアルタイム転送する個人利用向けプロジェクトです。PWA からは、元の Android 通知に返信用 RemoteInput アクションが存在する場合に限り、Android のネイティブ返信処理を呼び出します。
+Android に届いた通知を、ペアリングした PWA へリアルタイム転送する個人利用向けプロジェクトです。現在のコードバージョンは v1.5.1（Android versionCode 5）です。PWA からは、元の Android 通知に返信用 RemoteInput アクションが存在する場合に限り、Android のネイティブ返信処理を呼び出します。
 
 ## 現在の実装
 
 - GAS：端末ペアリング、Android 側の物理承認、資格情報検証、Ably 短命トークン発行
 - Google Sheets：端末情報とペアリング状態の管理（通知本文・返信本文は保存しない）
 - Android：NotificationListenerService、Android Keystore による資格情報・送信待ちデータ暗号化、SQLite outbox、ACK 再送、RemoteInput 返信
-- PWA：パスワード保護、IndexedDB 暗号化保存、Ably 受信、通知の更新・削除反映、返信要求
-- GitHub Actions：Android debug APK のビルド、PWA の GitHub Pages 公開
+- PWA：パスワード任意設定・変更・解除、IndexedDB暗号化保存、ロック時の通知非表示、カメラQRペアリング、Ably受信、返信要求
+- GitHub Actions：Android debug APKのビルド（Artifact 90日保持）、PWAのGitHub Pages公開、コード監査テスト
 
-**このブランチの修正は実装・ビルド確認中です。実端末での Android・iPad の全シナリオや、ユーザーの GAS / Ably アカウントを使った実通信はまだ検証されていません。** リリース済み・本番動作保証済みとは扱わないでください。
+**検証上の注意：** 自動テストとCIビルドはコード検査です。iPad 9 / Android 13の実機全シナリオ、利用者のGAS / Sheets / Ablyを使った実通信は未確認です。debug署名APKであり、Play Store向けのrelease署名版ではありません。
 
 ## セットアップ
 

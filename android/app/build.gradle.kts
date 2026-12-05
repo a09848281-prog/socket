@@ -23,8 +23,8 @@ android {
         applicationId = "com.example.notificationbridge"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 5
+        versionName = "1.5.1"
         buildConfigField("String", "GAS_API_URL", "\"$escapedGasApiUrl\"")
     }
 
@@ -37,4 +37,5 @@ dependencies {
     implementation("io.ably:ably-android:1.8.2")
     implementation("androidx.core:core-ktx:1.17.0")
     implementation("androidx.appcompat:appcompat:1.7.1")
+    implementation("com.google.zxing:core:3.5.3")
 }

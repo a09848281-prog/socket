@@ -66,7 +66,9 @@ object BridgeRuntime {
                     if (message.name == "notification.ack") {
                         val eventId = toJson(message.data).optString("eventId")
                         if (eventId.isNotBlank()) {
-                            worker.execute { database?.acknowledge(eventId) }
+                            worker.execute {
+                                runCatching { database?.acknowledge(eventId) }
+                            }
                         }
                     }
                 }
@@ -74,7 +76,16 @@ object BridgeRuntime {
                 commandChannel?.subscribe { message ->
                     if (message.name == "reply.requested") {
                         val command = toJson(message.data)
-                        worker.execute { handleReply(command) }
+                        worker.execute {
+                            runCatching { handleReply(command) }
+                                .onFailure { error ->
+                                    publishReplyResult(
+                                        command.optString("commandId"),
+                                        "reply_failed",
+                                        error.message
+                                    )
+                                }
+                        }
                     }
                 }
 
@@ -99,6 +110,10 @@ object BridgeRuntime {
             activeService = null
         }
     }
+
+    /** Called only from this runtime's serialized worker when a reply command arrives. */
+    fun claimReplyCommand(commandId: String): Boolean =
+        database?.claimCommand(commandId) ?: false
 
     fun enqueue(context: Context, event: JSONObject) {
         val payload = JSONObject(event.toString())
@@ -140,46 +155,64 @@ object BridgeRuntime {
     }
 
     private fun flushOutbox() {
-        val channel = notificationChannel ?: return
-        val store = database ?: return
-        val retry = reliableOutbox ?: return
-        val secureStore = activeService?.applicationContext?.let(::SecureStore) ?: return
-        val now = System.currentTimeMillis()
+        try {
+            val channel = notificationChannel ?: return
+            val store = database ?: return
+            val retry = reliableOutbox ?: return
+            val secureStore = activeService?.applicationContext?.let(::SecureStore) ?: return
+            val now = System.currentTimeMillis()
 
-        store.due(now).forEach { record ->
-            if (record.awaitingAck) {
-                retry.onAcknowledgementTimeout(record, now)
-                return@forEach
+            store.due(now).forEach { record ->
+                try {
+                    if (record.awaitingAck) {
+                        retry.onAcknowledgementTimeout(record, now)
+                        return@forEach
+                    }
+                    if (record.attempts >= MAX_ATTEMPTS) {
+                        store.failPermanently(record.eventId, "retry_budget_exhausted")
+                        return@forEach
+                    }
+
+                    val payload = JSONObject(secureStore.decrypt(record.payloadJson))
+                    channel.publish(record.type, payload)
+                    // Keep the encrypted original until the PWA confirms it saved the event.
+                    store.defer(record.eventId, now + ACK_TIMEOUT_MS)
+                } catch (_: Exception) {
+                    // A damaged record is bounded by the same retry budget. The
+                    // outer guard below keeps the scheduled ticker alive if SQLite fails.
+                    retry.onPublishFailure(record, now)
+                }
             }
-            if (record.attempts >= MAX_ATTEMPTS) {
-                store.failPermanently(record.eventId, "retry_budget_exhausted")
-                return@forEach
-            }
-            try {
-                val payload = JSONObject(secureStore.decrypt(record.payloadJson))
-                channel.publish(record.type, payload)
-                // Keep the encrypted original until the PWA confirms it saved the event.
-                store.defer(record.eventId, now + ACK_TIMEOUT_MS)
-            } catch (_: Exception) {
-                retry.onPublishFailure(record, now)
-            }
+        } catch (_: Exception) {
+            // ScheduledExecutor cancels a periodic task after an uncaught exception.
+            // Keep the retry ticker alive; the next tick can recover after a transient DB error.
         }
     }
 
     private fun handleReply(command: JSONObject) {
         val service = activeService
         val commandId = command.optString("commandId")
-        val result = if (service == null) "android_unavailable" else service.handleReplyCommand(command)
+        val result = if (service == null) {
+            "android_unavailable"
+        } else {
+            runCatching { service.handleReplyCommand(command) }.getOrDefault("reply_failed")
+        }
+        publishReplyResult(commandId, result, null)
+    }
+
+    private fun publishReplyResult(commandId: String, status: String, reason: String?) {
+        if (commandId.isBlank()) return
         try {
             ackChannel?.publish(
                 "reply.result",
                 JSONObject()
                     .put("commandId", commandId)
-                    .put("status", result)
+                    .put("status", status)
                     .put("completedAt", System.currentTimeMillis())
+                    .put("reason", reason ?: JSONObject.NULL)
             )
         } catch (_: Exception) {
-            // The native action is idempotency-protected; losing the result must not repeat it.
+            // A lost result must never repeat a native RemoteInput action.
         }
     }
 
@@ -203,5 +236,5 @@ object BridgeRuntime {
     }
 
     private const val ACK_TIMEOUT_MS = 15_000L
-    private const val MAX_ATTEMPTS = 10
+    private const val MAX_ATTEMPTS = 10_000
 }

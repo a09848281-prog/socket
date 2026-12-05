@@ -47,7 +47,8 @@ export class RealtimeBridge {
         }
       }
     });
-    this.client.connection.on((change) => this.onState?.(change.current));
+    const connection = this.client.connection;
+    connection.on((change) => this.onState?.(change.current));
 
     this.notifications = this.client.channels.get(namespace + ".notifications");
     this.commands = this.client.channels.get(namespace + ".commands");
@@ -63,6 +64,38 @@ export class RealtimeBridge {
         this.onReplyResult?.(message.data);
       }
     });
+
+    if (connection.state !== "connected") {
+      await new Promise((resolve, reject) => {
+        let settled = false;
+        const finish = (error) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timeout);
+          connection.off(onConnectionChange);
+          if (error) reject(error);
+          else resolve();
+        };
+        const onConnectionChange = (change) => {
+          if (change.current === "connected") finish(null);
+          else if (change.current === "failed") {
+            finish(new Error(change.reason?.message || "Ably接続に失敗しました"));
+          } else if (change.current === "closed") {
+            finish(new Error("Ably接続が閉じられました"));
+          }
+        };
+        const timeout = setTimeout(() => {
+          finish(new Error("Ably接続が20秒以内に完了しませんでした。ネットワークとGAS設定を確認してください"));
+        }, 20000);
+        connection.on(onConnectionChange);
+        if (connection.state === "connected") finish(null);
+        else if (connection.state === "failed") {
+          finish(new Error(connection.errorReason?.message || "Ably接続に失敗しました"));
+        } else if (connection.state === "closed") {
+          finish(new Error("Ably接続が閉じられました"));
+        }
+      });
+    }
   }
 
   async acknowledge(eventId) {

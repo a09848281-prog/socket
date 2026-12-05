@@ -22,7 +22,7 @@ interface OutboxStore {
 }
 
 /** Keeps an event until an ACK, with bounded exponential backoff after failures/timeouts. */
-class ReliableOutbox(private val store: OutboxStore, private val maxAttempts: Int = 10) {
+class ReliableOutbox(private val store: OutboxStore, private val maxAttempts: Int = 10_000) {
     fun enqueue(record: OutboxRecord) = store.save(record)
 
     fun onPublishFailure(record: OutboxRecord, nowEpochMs: Long) {

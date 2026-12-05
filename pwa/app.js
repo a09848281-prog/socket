@@ -1,16 +1,36 @@
-import { deriveKey, seal, open, randomId, sha256 } from "./crypto.js";
-import { put, get, list, remove, hasEvent } from "./store.js";
+import { deriveKey, deriveLocalKey, seal, open, randomId, sha256 } from "./crypto.js";
+import {
+  put, get, list, listStore, remove, hasEvent, rememberEvent,
+  getTombstone, putTombstone, pruneEvents, replaceProtectedData, clearAll
+} from "./store.js";
 import { RealtimeBridge } from "./realtime.js";
+import {
+  parsePairingPayload,
+  shouldApplyNotificationCreated,
+  shouldApplyNotificationRemoved
+} from "./protocol.mjs";
 
 let key = null;
 let credential = null;
 let bridge = null;
 let pairingTimer = null;
+let securityMode = null;
+let sessionGeneration = 0;
+let qrStream = null;
+let qrFrame = null;
+let qrProcessing = false;
+let bridgeConnectPromise = null;
+let bridgeConnectGeneration = -1;
+let lastQrScanAt = 0;
+let receiveChain = Promise.resolve();
+const pendingReplyIds = new Set();
 
 const query = (selector) => document.querySelector(selector);
 const state = query("#state");
 const app = query("#app");
 const pairingState = query("#pairingState");
+const qrVideo = query("#qrVideo");
+const qrCanvas = query("#qrCanvas");
 
 async function gasRequest(payload) {
   const endpoint = window.APP_CONFIG?.gasApiUrl;
@@ -30,13 +50,8 @@ async function gasRequest(payload) {
   return result;
 }
 
-async function ensureSalt() {
-  let salt = await get("meta", "salt");
-  if (!salt) {
-    salt = Array.from(crypto.getRandomValues(new Uint8Array(16)));
-    await put("meta", "salt", salt);
-  }
-  return new Uint8Array(salt);
+function newSalt() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)));
 }
 
 async function loadOrCreateIdentity() {
@@ -45,6 +60,7 @@ async function loadOrCreateIdentity() {
     deviceId = randomId();
     await put("meta", "deviceId", deviceId);
   }
+
   const encryptedCredential = await get("meta", "credential");
   if (typeof encryptedCredential === "string") {
     // Migrate credentials saved in plaintext by the first PWA prototype.
@@ -59,11 +75,24 @@ async function loadOrCreateIdentity() {
   return deviceId;
 }
 
-async function render() {
+async function render(sessionKey = key, generation = sessionGeneration) {
+  if (!sessionKey || sessionKey !== key || generation !== sessionGeneration) return;
   const items = (await list()).sort((a, b) => b.at - a.at);
-  query("#count").textContent = items.length + " 件";
-  const nodes = await Promise.all(items.map(async (entry) => {
-    const data = await open(key, entry.encrypted);
+  if (sessionKey !== key || generation !== sessionGeneration) return;
+
+  const nodes = [];
+  let unreadable = 0;
+  for (const entry of items) {
+    if (sessionKey !== key || generation !== sessionGeneration) return;
+    let data;
+    try {
+      data = await open(sessionKey, entry.encrypted);
+    } catch {
+      unreadable += 1;
+      continue;
+    }
+    if (sessionKey !== key || generation !== sessionGeneration) return;
+
     const article = document.createElement("article");
     const heading = document.createElement("strong");
     heading.textContent = (data.appName || data.packageName || "通知") + " — " + (data.title || "(タイトルなし)");
@@ -74,6 +103,7 @@ async function render() {
     if (data.hasReplyAction && data.notificationKey && bridge) {
       const replyInput = document.createElement("input");
       replyInput.type = "text";
+      replyInput.maxLength = 4000;
       replyInput.placeholder = "返信内容";
       const send = document.createElement("button");
       send.type = "button";
@@ -81,14 +111,25 @@ async function render() {
       send.addEventListener("click", async () => {
         const text = replyInput.value.trim();
         if (!text) return;
+        if (text.length > 4000) {
+          pairingState.textContent = "返信は4000文字以内にしてください";
+          return;
+        }
+        const targetBridge = bridge;
+        if (!targetBridge) {
+          pairingState.textContent = "Androidとの接続がありません";
+          return;
+        }
+        const commandId = randomId();
         send.disabled = true;
         try {
-          await bridge.reply({
-            commandId: randomId(),
+          await targetBridge.reply({
+            commandId,
             notificationKey: data.notificationKey,
             replyText: text,
             expiresAt: Date.now() + 10 * 60 * 1000
           });
+          pendingReplyIds.add(commandId);
           replyInput.value = "";
           pairingState.textContent = "返信要求を送信しました。Android側の結果を待っています";
         } catch (error) {
@@ -99,9 +140,15 @@ async function render() {
       });
       article.append(replyInput, send);
     }
-    return article;
-  }));
+    nodes.push(article);
+  }
+
+  if (sessionKey !== key || generation !== sessionGeneration) return;
   query("#events").replaceChildren(...nodes);
+  query("#count").textContent = nodes.length + " 件";
+  if (unreadable > 0) {
+    state.textContent = "一部の通知を復号できませんでした。パスワード設定や保存データを確認してください。";
+  }
 }
 
 async function acknowledge(eventId) {
@@ -113,148 +160,810 @@ async function acknowledge(eventId) {
 }
 
 async function receive(event) {
-  if (!event?.eventId) return;
+  const generation = sessionGeneration;
+  const sessionKey = key;
+  receiveChain = receiveChain
+    .then(() => receiveSerial(event, sessionKey, generation))
+    .catch((error) => {
+      if (sessionKey && key === sessionKey && generation === sessionGeneration) {
+        state.textContent = "通知の保存に失敗しました: " + error.message;
+      }
+    });
+  return receiveChain;
+}
+
+async function receiveSerial(event, sessionKey, generation) {
+  const currentSession = () => Boolean(sessionKey) && key === sessionKey && generation === sessionGeneration;
+  if (!currentSession() || !event?.eventId) return;
+
   if (await hasEvent(event.eventId)) {
-    await acknowledge(event.eventId);
+    if (currentSession()) await acknowledge(event.eventId);
     return;
   }
+  if (!currentSession()) return;
 
   const stored = await list();
-  if (event.type === "notification.removed") {
-    for (const entry of stored) {
-      const oldEvent = await open(key, entry.encrypted);
-      if (oldEvent.notificationKey === event.notificationKey) {
-        await remove("events", entry.eventId);
+  if (!currentSession()) return;
+
+  const notificationKey = String(event.notificationKey || "");
+  const revision = Number(event.revision ?? event.createdAt ?? Date.now());
+  let sameNotification = [];
+  let newestRevision = 0;
+
+  for (const entry of stored) {
+    if (!currentSession()) return;
+    let previous;
+    try {
+      previous = await open(sessionKey, entry.encrypted);
+    } catch {
+      continue;
+    }
+    if (!currentSession()) return;
+    if (notificationKey && previous.notificationKey === notificationKey) {
+      sameNotification.push(entry);
+      newestRevision = Math.max(newestRevision, Number(previous.revision ?? previous.createdAt ?? entry.at) || 0);
+    }
+  }
+
+  let tombstoneId = null;
+  let tombstone = null;
+  if (notificationKey) {
+    tombstoneId = await sha256("notification-tombstone:" + notificationKey);
+    if (!currentSession()) return;
+    const savedTombstone = await getTombstone(tombstoneId);
+    if (!currentSession()) return;
+    if (savedTombstone?.encrypted) {
+      try {
+        tombstone = await open(sessionKey, savedTombstone.encrypted);
+      } catch {
+        tombstone = null;
       }
     }
-  } else if (event.type === "notification.created") {
-    // A repeated Android notification update replaces the previous visible version.
-    for (const entry of stored) {
-      const oldEvent = await open(key, entry.encrypted);
-      if (oldEvent.notificationKey === event.notificationKey) {
-        await remove("events", entry.eventId);
-      }
+  }
+
+  const tombstoneRevision = Number(tombstone?.revision || 0);
+  newestRevision = Math.max(newestRevision, tombstoneRevision);
+
+  if (event.type === "notification.created") {
+    if (!shouldApplyNotificationCreated(revision, newestRevision)) {
+      await rememberEvent(event.eventId);
+      if (currentSession()) await acknowledge(event.eventId);
+      return;
     }
+
+    for (const entry of sameNotification) {
+      if (!currentSession()) return;
+      await remove("events", entry.eventId);
+    }
+    if (!currentSession()) return;
+    if (tombstoneId) await remove("tombstones", tombstoneId);
     await put("events", event.eventId, {
       eventId: event.eventId,
       at: Date.now(),
-      encrypted: await seal(key, event)
+      encrypted: await seal(sessionKey, event)
     });
+  } else if (event.type === "notification.removed" && notificationKey) {
+    if (!shouldApplyNotificationRemoved(revision, newestRevision)) {
+      await rememberEvent(event.eventId);
+      if (currentSession()) await acknowledge(event.eventId);
+      return;
+    }
+
+    for (const entry of sameNotification) {
+      if (!currentSession()) return;
+      await remove("events", entry.eventId);
+    }
+    if (!currentSession()) return;
+    const encryptedTombstone = await seal(sessionKey, {
+      notificationKey,
+      revision,
+      removedAt: Date.now()
+    });
+    await putTombstone(tombstoneId, encryptedTombstone);
   } else {
     await put("events", event.eventId, {
       eventId: event.eventId,
       at: Date.now(),
-      encrypted: await seal(key, event)
+      encrypted: await seal(sessionKey, event)
     });
   }
 
-  await render();
-  await acknowledge(event.eventId);
+  if (!currentSession()) return;
+  await rememberEvent(event.eventId);
+  if (!currentSession()) return;
+  await pruneEvents(500);
+  if (!currentSession()) return;
+  await render(sessionKey, generation);
+  if (currentSession()) await acknowledge(event.eventId);
 }
 
 async function connect(namespace, deviceId) {
+  const generation = sessionGeneration;
+  const sessionKey = key;
+  const activeCredential = credential;
+  if (!sessionKey || !activeCredential) throw new Error("locked");
+  if (bridgeConnectPromise && bridgeConnectGeneration === generation) {
+    return bridgeConnectPromise;
+  }
+  if (bridgeConnectPromise) {
+    try { await bridgeConnectPromise; } catch { /* a fresh attempt follows */ }
+    if (generation !== sessionGeneration || key !== sessionKey) return false;
+  }
+
   bridge?.close();
-  bridge = new RealtimeBridge({
+  const nextBridge = new RealtimeBridge({
     endpoint: window.APP_CONFIG.gasApiUrl,
     deviceId,
-    credential,
+    credential: activeCredential,
     onEvent: receive,
     onReplyResult: (result) => {
+      if (generation !== sessionGeneration || key !== sessionKey) return;
+      if (!pendingReplyIds.has(result.commandId)) return;
+      pendingReplyIds.delete(result.commandId);
       pairingState.textContent = "Android返信結果: " + (result.status || "不明");
     },
-    onState: (value) => { state.textContent = "接続: " + value; }
+    onState: (value) => {
+      if (generation === sessionGeneration && key === sessionKey) {
+        state.textContent = "接続: " + value;
+      }
+    }
   });
-  await bridge.connect(namespace);
-  await render();
-}
-
-async function checkPairing(deviceId, pairingId) {
-  const result = await gasRequest({ action: "pairing.status", pairingId, pwaCredential: credential });
-  if (result.status === "approved" && result.namespace) {
-    if (pairingTimer) clearInterval(pairingTimer);
-    pairingTimer = null;
-    await put("meta", "namespace", result.namespace);
-    await put("meta", "pairingId", pairingId);
-    pairingState.textContent = "ペアリング完了";
-    query("#pairing").classList.add("hidden");
-    await connect(result.namespace, deviceId);
-  } else {
-    pairingState.textContent = "Android側の承認待ちです";
+  bridge = nextBridge;
+  const attempt = (async () => {
+    try {
+      await nextBridge.connect(namespace);
+      if (generation !== sessionGeneration || key !== sessionKey) {
+        nextBridge.close();
+        if (bridge === nextBridge) bridge = null;
+        return false;
+      }
+      await render(sessionKey, generation);
+      return true;
+    } catch (error) {
+      nextBridge.close();
+      if (bridge === nextBridge) bridge = null;
+      throw error;
+    }
+  })();
+  bridgeConnectPromise = attempt;
+  bridgeConnectGeneration = generation;
+  try {
+    return await attempt;
+  } finally {
+    if (bridgeConnectPromise === attempt) {
+      bridgeConnectPromise = null;
+      bridgeConnectGeneration = -1;
+    }
   }
 }
 
-query("#unlockButton").addEventListener("click", async () => {
+async function reconnectBridge() {
+  const generation = sessionGeneration;
+  if (!key || !credential) {
+    state.textContent = "先にロックを解除してください";
+    return;
+  }
+  const namespace = await get("meta", "namespace");
+  const deviceId = await get("meta", "deviceId");
+  if (generation !== sessionGeneration || !key) return;
+  if (!namespace || !deviceId) {
+    state.textContent = "まだAndroidとペアリングされていません";
+    return;
+  }
   try {
-    const salt = await ensureSalt();
-    key = await deriveKey(query("#password").value, salt);
-    const deviceId = await loadOrCreateIdentity();
-    query("#deviceIdentity").textContent = "このPWAの端末ID: " + deviceId;
-    app.classList.remove("hidden");
-    query("#unlock").classList.add("hidden");
-    state.textContent = "ロック解除済み";
-    await render();
+    state.textContent = "再接続しています";
+    await connect(namespace, deviceId);
+  } catch (error) {
+    state.textContent = "再接続に失敗しました: " + error.message;
+  }
+}
 
-    const namespace = await get("meta", "namespace");
-    const pairingId = await get("meta", "pairingId");
-    if (namespace) {
-      query("#pairing").classList.add("hidden");
-      await connect(namespace, deviceId);
-    } else if (pairingId) {
-      await checkPairing(deviceId, pairingId);
-      if (!pairingTimer) {
-        pairingTimer = setInterval(() => {
-          checkPairing(deviceId, pairingId).catch((error) => {
-            pairingState.textContent = "接続確認エラー: " + error.message;
-          });
-        }, 3000);
+async function checkPairing(deviceId, pairingId) {
+  const generation = sessionGeneration;
+  const activeCredential = credential;
+  const activeKey = key;
+  if (!activeKey || !activeCredential) return "inactive";
+
+  const result = await gasRequest({
+    action: "pairing.status",
+    pairingId,
+    pwaCredential: activeCredential
+  });
+  if (generation !== sessionGeneration || key !== activeKey) return "inactive";
+
+  if (result.status === "approved" && result.namespace) {
+    stopPairingPolling();
+    await put("meta", "namespace", result.namespace);
+    if (generation !== sessionGeneration || key !== activeKey) return "inactive";
+    await put("meta", "pairingId", pairingId);
+    if (generation !== sessionGeneration || key !== activeKey) return "inactive";
+    pairingState.textContent = "ペアリング完了";
+    query("#pairing").classList.add("hidden");
+    await connect(result.namespace, deviceId);
+    return "approved";
+  }
+
+  if (result.status === "expired") {
+    stopPairingPolling();
+    await remove("meta", "pairingId");
+    if (generation !== sessionGeneration || key !== activeKey) return "inactive";
+    query("#pairingId").value = "";
+    query("#pairingCode").value = "";
+    pairingState.textContent = "ペアリングコードの有効期限が切れました。Androidで新しいQRコードを表示してください。";
+    return "expired";
+  }
+
+  if (result.status === "pending_approval" || result.status === "created") {
+    pairingState.textContent = result.status === "pending_approval"
+      ? "Android側の承認待ちです"
+      : "Android側でQRコードが表示されています。読み取りを待っています";
+    return result.status;
+  }
+
+  pairingState.textContent = "ペアリング状態を確認できません: " + result.status;
+  return result.status || "unknown";
+}
+
+function stopPairingPolling() {
+  if (pairingTimer !== null) clearTimeout(pairingTimer);
+  pairingTimer = null;
+}
+
+function startPairingPolling(deviceId, pairingId) {
+  stopPairingPolling();
+  const generation = sessionGeneration;
+  const activeKey = key;
+  let timerId = null;
+
+  const tick = async () => {
+    if (generation !== sessionGeneration || key !== activeKey || !activeKey) {
+      if (pairingTimer === timerId) pairingTimer = null;
+      return;
+    }
+
+    let result = "pending";
+    try {
+      result = await checkPairing(deviceId, pairingId);
+    } catch (error) {
+      if (generation === sessionGeneration && key === activeKey) {
+        pairingState.textContent = "接続確認エラー: " + error.message;
       }
     }
 
+    if (generation !== sessionGeneration || key !== activeKey || !activeKey) return;
+    if (result === "approved" || result === "expired" || result === "inactive") {
+      if (pairingTimer === timerId) pairingTimer = null;
+      return;
+    }
+
+    timerId = setTimeout(tick, 3000);
+    pairingTimer = timerId;
+  };
+
+  timerId = setTimeout(tick, 3000);
+  pairingTimer = timerId;
+}
+
+async function openApplication() {
+  const generation = ++sessionGeneration;
+  const activeKey = key;
+  if (!activeKey) return;
+
+  try {
+    const deviceId = await loadOrCreateIdentity();
+    if (generation !== sessionGeneration || key !== activeKey) return;
+    query("#deviceIdentity").textContent = "このPWAの端末ID: " + deviceId;
+    query("#setup").classList.add("hidden");
+    query("#unlock").classList.add("hidden");
+    app.classList.remove("hidden");
+    query("#securitySettings").classList.remove("hidden");
+    query("#lockButton").classList.toggle("hidden", securityMode !== "password");
+    query("#disablePasswordButton").classList.toggle("hidden", securityMode !== "password");
+    query("#securityDescription").textContent = securityMode === "password"
+      ? "パスワード保護が有効です。ロック中は通知本文・送信元を表示せず、リアルタイム接続も停止します。"
+      : "パスワードなしです。開くと自動で起動します。このモードでは同じブラウザープロファイルにアクセスできる人からデータを保護できません。";
+
+    state.textContent = securityMode === "password" ? "ロック解除済み" : "パスワードなしで起動中";
+    await pruneEvents(500);
+    if (generation !== sessionGeneration || key !== activeKey) return;
+    await render(activeKey, generation);
+    if (generation !== sessionGeneration || key !== activeKey) return;
+
+    const namespace = await get("meta", "namespace");
+    const pairingId = await get("meta", "pairingId");
+    if (generation !== sessionGeneration || key !== activeKey) return;
+
+    if (pairingId) {
+      // A pending re-pair takes priority over the previous namespace. Otherwise
+      // a reload would reconnect the old Android and never finish the new QR flow.
+      let status = "pending";
+      try {
+        status = await checkPairing(deviceId, pairingId);
+      } catch (error) {
+        if (generation === sessionGeneration && key === activeKey) {
+          pairingState.textContent = "接続確認エラー: " + error.message;
+        }
+      }
+      if (generation !== sessionGeneration || key !== activeKey) return;
+
+      // Keep the previous paired connection alive while the replacement device
+      // is waiting for its physical approval.
+      if (status !== "approved" && namespace) {
+        try {
+          await connect(namespace, deviceId);
+        } catch (error) {
+          if (generation === sessionGeneration && key === activeKey) {
+            state.textContent = "既存端末への再接続に失敗しました: " + error.message;
+          }
+        }
+      }
+      if (generation !== sessionGeneration || key !== activeKey) return;
+      if (status !== "approved" && status !== "expired" && status !== "inactive") {
+        startPairingPolling(deviceId, pairingId);
+      }
+    } else if (namespace) {
+      query("#pairing").classList.add("hidden");
+      try {
+        await connect(namespace, deviceId);
+      } catch (error) {
+        if (generation === sessionGeneration && key === activeKey) {
+          state.textContent = "ロックは解除されましたが、サーバー接続に失敗しました: " + error.message;
+        }
+      }
+    }
+
+    if (generation !== sessionGeneration || key !== activeKey) return;
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("./sw.js").catch(() => {});
     }
   } catch (error) {
-    state.textContent = "解除に失敗: " + error.message;
+    if (generation === sessionGeneration && key === activeKey) {
+      state.textContent = "画面の初期化に失敗しました: " + error.message;
+    }
   }
-});
+}
 
-query("#pairButton").addEventListener("click", async () => {
+async function setupProtection() {
+  const selectedMode = query("#initialSecurityMode").value;
+  try {
+    if (selectedMode === "password") {
+      const password = query("#initialPassword").value;
+      const confirm = query("#initialPasswordConfirm").value;
+      if (password.length < 8) throw new Error("パスワードは8文字以上にしてください");
+      if (password !== confirm) throw new Error("確認用パスワードが一致しません");
+      const salt = newSalt();
+      key = await deriveKey(password, new Uint8Array(salt));
+      securityMode = "password";
+      await put("meta", "salt", salt);
+      await put("meta", "securityMode", securityMode);
+      await put("meta", "keyCheck", await seal(key, { marker: "notification-bridge-key-check-v1" }));
+      await remove("meta", "localKey");
+    } else {
+      const localKey = randomId();
+      key = await deriveLocalKey(localKey);
+      securityMode = "none";
+      await put("meta", "localKey", localKey);
+      await put("meta", "securityMode", securityMode);
+      await put("meta", "keyCheck", await seal(key, { marker: "notification-bridge-key-check-v1" }));
+      await remove("meta", "salt");
+    }
+    await openApplication();
+  } catch (error) {
+    state.textContent = "初期設定に失敗: " + error.message;
+  }
+}
+
+async function unlockApplication() {
+  let candidateKey;
+  try {
+    const salt = await get("meta", "salt");
+    if (!salt) throw new Error("暗号化設定が見つかりません");
+    candidateKey = await deriveKey(query("#password").value, new Uint8Array(salt));
+
+    const keyCheck = await get("meta", "keyCheck");
+    if (keyCheck) {
+      const check = await open(candidateKey, keyCheck);
+      if (check.marker !== "notification-bridge-key-check-v1") throw new Error("password_verification_failed");
+    } else {
+      // Compatibility path for older installs without a key verifier.
+      const storedCredential = await get("meta", "credential");
+      if (storedCredential && typeof storedCredential !== "string") {
+        await open(candidateKey, storedCredential);
+      } else {
+        const entries = await list();
+        if (entries.length) await open(candidateKey, entries[0].encrypted);
+      }
+      await put("meta", "keyCheck", await seal(candidateKey, { marker: "notification-bridge-key-check-v1" }));
+    }
+  } catch {
+    key = null;
+    credential = null;
+    bridge?.close();
+    bridge = null;
+    state.textContent = "ロック解除に失敗しました。パスワードを確認してください。";
+    return;
+  }
+
+  key = candidateKey;
+  securityMode = "password";
+  try {
+    await openApplication();
+  } catch (error) {
+    state.textContent = "パスワードは確認できましたが、端末データの読み込みに失敗しました: " + error.message;
+  }
+}
+
+async function changeProtection(newPassword) {
+  if (!key || !credential) throw new Error("ロック解除してから操作してください");
+
+  const namespace = await get("meta", "namespace");
+  const deviceId = await get("meta", "deviceId");
+  sessionGeneration += 1;
+  bridge?.close();
+  bridge = null;
+
+  try {
+    const entries = await list();
+    const storedTombstones = await listStore("tombstones");
+    const plainTombstones = await Promise.all(storedTombstones.map(async (entry) => ({
+      tombstoneId: entry.tombstoneId,
+      at: entry.at,
+      value: await open(key, entry.encrypted)
+    })));
+    const plainEvents = await Promise.all(entries.map(async (entry) => ({
+      eventId: entry.eventId,
+      at: entry.at,
+      value: await open(key, entry.encrypted)
+    })));
+
+    const storedCredential = await get("meta", "credential");
+    let plainCredential = credential;
+    if (typeof storedCredential === "string") plainCredential = storedCredential;
+    else if (storedCredential) plainCredential = (await open(key, storedCredential)).value;
+
+    let nextKey;
+    let nextMode;
+    let salt = null;
+    let localKey = null;
+    if (newPassword) {
+      salt = newSalt();
+      nextKey = await deriveKey(newPassword, new Uint8Array(salt));
+      nextMode = "password";
+    } else {
+      localKey = randomId();
+      nextKey = await deriveLocalKey(localKey);
+      nextMode = "none";
+    }
+
+    const encryptedCredential = await seal(nextKey, { value: plainCredential });
+    const encryptedTombstones = await Promise.all(plainTombstones.map(async (entry) => ({
+      tombstoneId: entry.tombstoneId,
+      at: entry.at,
+      encrypted: await seal(nextKey, entry.value)
+    })));
+    const encryptedEvents = await Promise.all(plainEvents.map(async (entry) => ({
+      eventId: entry.eventId,
+      at: entry.at,
+      encrypted: await seal(nextKey, entry.value)
+    })));
+
+    const keyCheck = await seal(nextKey, { marker: "notification-bridge-key-check-v1" });
+    await replaceProtectedData({
+      credential: encryptedCredential,
+      events: encryptedEvents,
+      tombstones: encryptedTombstones,
+      mode: nextMode,
+      salt,
+      localKey,
+      keyCheck
+    });
+
+    key = nextKey;
+    credential = plainCredential;
+    securityMode = nextMode;
+    query("#newPassword").value = "";
+    query("#newPasswordConfirm").value = "";
+    query("#lockButton").classList.toggle("hidden", securityMode !== "password");
+    query("#disablePasswordButton").classList.toggle("hidden", securityMode !== "password");
+    query("#securityDescription").textContent = securityMode === "password"
+      ? "パスワード保護が有効です。ロック中は通知本文・送信元を表示せず、リアルタイム接続も停止します。"
+      : "パスワードなしです。開くと自動で起動します。このモードでは同じブラウザープロファイルにアクセスできる人からデータを保護できません。";
+  } finally {
+    // A failed key rotation leaves the old key valid; restore the live connection.
+    if (namespace && deviceId && key && credential) {
+      try {
+        await connect(namespace, deviceId);
+      } catch (error) {
+        state.textContent = "保護設定は保存されましたが、再接続に失敗しました: " + error.message;
+      }
+    }
+  }
+}
+
+async function saveNewPassword() {
+  const password = query("#newPassword").value;
+  const confirm = query("#newPasswordConfirm").value;
+  if (password.length < 8) {
+    pairingState.textContent = "パスワードは8文字以上にしてください";
+    return;
+  }
+  if (password !== confirm) {
+    pairingState.textContent = "確認用パスワードが一致しません";
+    return;
+  }
+  try {
+    await changeProtection(password);
+    pairingState.textContent = "パスワードを設定・変更しました";
+  } catch (error) {
+    pairingState.textContent = "パスワード変更失敗: " + error.message;
+  }
+}
+
+async function disablePassword() {
+  try {
+    await changeProtection(null);
+    pairingState.textContent = "パスワードを解除しました。次回から入力不要です";
+  } catch (error) {
+    pairingState.textContent = "パスワード解除失敗: " + error.message;
+  }
+}
+
+async function requestPairing(pairingIdValue = null, codeValue = null) {
+  const generation = sessionGeneration;
+  const activeCredential = credential;
+  const activeKey = key;
+  if (!activeKey || !activeCredential) {
+    pairingState.textContent = "先にロックを解除してください";
+    return false;
+  }
+
+  let pairingId = pairingIdValue || query("#pairingId").value.trim();
   try {
     const deviceId = await get("meta", "deviceId");
-    const pairingId = query("#pairingId").value.trim();
-    const code = query("#pairingCode").value.trim();
-    if (!pairingId || !/^\d{8}$/.test(code)) {
-      throw new Error("ペアリングIDと8桁コードを入力してください");
+    pairingId = pairingIdValue || query("#pairingId").value.trim();
+    const code = codeValue || query("#pairingCode").value.trim();
+    if (!/^[A-Za-z0-9_-]{8,128}$/.test(pairingId) || !/^\d{8}$/.test(code)) {
+      throw new Error("QRコードを読み込むか、ペアリングIDと8桁コードを正しく入力してください");
     }
+    if (generation !== sessionGeneration || key !== activeKey) return false;
+
+    // Persist before the request so a page suspension during network activity
+    // can resume status polling after the next unlock.
+    await put("meta", "pairingId", pairingId);
+    if (generation !== sessionGeneration || key !== activeKey) return false;
+
     await gasRequest({
       action: "pairing.request",
       pairingId,
       code,
       pwaDeviceId: deviceId,
-      pwaCredentialHash: await sha256(credential)
+      pwaCredentialHash: await sha256(activeCredential)
     });
-    await put("meta", "pairingId", pairingId);
-    pairingState.textContent = "Android側の承認を待っています";
-    if (pairingTimer) clearInterval(pairingTimer);
-    pairingTimer = setInterval(() => {
-      checkPairing(deviceId, pairingId).catch((error) => {
-        pairingState.textContent = "接続確認エラー: " + error.message;
-      });
-    }, 3000);
-  } catch (error) {
-    pairingState.textContent = "ペアリング失敗: " + error.message;
-  }
-});
+    if (generation !== sessionGeneration || key !== activeKey) return false;
 
-query("#lockButton").addEventListener("click", () => {
-  if (pairingTimer) clearInterval(pairingTimer);
-  pairingTimer = null;
+    query("#pairingId").value = pairingId;
+    query("#pairingCode").value = "";
+    pairingState.textContent = "Android側の承認を待っています";
+    startPairingPolling(deviceId, pairingId);
+    return true;
+  } catch (error) {
+    const definiteFailureCodes = new Set([
+      "pairing_not_found", "pairing_unavailable", "pairing_expired",
+      "pairing_invalid", "invalid_pairing_id", "invalid_request", "rate_limited"
+    ]);
+    if (generation === sessionGeneration && key === activeKey) {
+      if (definiteFailureCodes.has(String(error.message))) {
+        try {
+          const currentSavedId = await get("meta", "pairingId");
+          if (currentSavedId === pairingId) await remove("meta", "pairingId");
+        } catch {
+          // Keep the visible failure; a local storage error must not replace it.
+        }
+      }
+      pairingState.textContent = "ペアリング失敗: " + error.message;
+    }
+    return false;
+  }
+}
+
+async function stopQrScanner() {
+  if (qrFrame !== null) cancelAnimationFrame(qrFrame);
+  qrFrame = null;
+  if (qrStream) qrStream.getTracks().forEach((track) => track.stop());
+  qrStream = null;
+  if (qrVideo) qrVideo.srcObject = null;
+  query("#qrScanner").classList.add("hidden");
+  query("#scanButton").classList.remove("hidden");
+}
+
+async function useQrPayload(rawValue) {
+  const payload = parsePairingPayload(rawValue);
+  query("#pairingId").value = payload.pairingId;
+  query("#pairingCode").value = payload.code;
+  await stopQrScanner();
+  query("#qrStatus").textContent = "QRコードを読み取りました。ペアリング要求を送信します";
+  const submitted = await requestPairing(payload.pairingId, payload.code);
+  if (submitted) {
+    query("#qrStatus").textContent = "QRコードの読み取りとペアリング要求が完了しました。Android側で承認してください";
+  } else {
+    query("#qrStatus").textContent = "ペアリング要求に失敗しました。IDと8桁コードを確認し、再読み取りしてください";
+  }
+}
+
+async function startQrScanner() {
+  try {
+    if (!navigator.mediaDevices?.getUserMedia) {
+      throw new Error("このブラウザーではカメラを利用できません。HTTPSで開いてください");
+    }
+    if (typeof window.jsQR !== "function") {
+      throw new Error("QR読み取りライブラリを読み込めません。ページを再読み込みしてください");
+    }
+
+    qrStream = await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: { facingMode: { ideal: "environment" } }
+    });
+    qrVideo.srcObject = qrStream;
+    await qrVideo.play();
+    query("#qrScanner").classList.remove("hidden");
+    query("#scanButton").classList.add("hidden");
+    query("#qrStatus").textContent = "Android画面のQRコードをカメラに映してください";
+
+    const context = qrCanvas.getContext("2d", { willReadFrequently: true });
+    qrProcessing = false;
+    const scanFrame = () => {
+      if (!qrStream) return;
+      const now = performance.now();
+      if (now - lastQrScanAt >= 250 &&
+          qrVideo.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && qrVideo.videoWidth > 0) {
+        lastQrScanAt = now;
+        const scale = Math.min(1, 640 / qrVideo.videoWidth);
+        const width = Math.max(1, Math.round(qrVideo.videoWidth * scale));
+        const height = Math.max(1, Math.round(qrVideo.videoHeight * scale));
+        qrCanvas.width = width;
+        qrCanvas.height = height;
+        context.drawImage(qrVideo, 0, 0, width, height);
+        let result;
+        try {
+          const pixels = context.getImageData(0, 0, width, height);
+          result = window.jsQR(pixels.data, width, height, { inversionAttempts: "dontInvert" });
+        } catch (error) {
+          query("#qrStatus").textContent = "QR画像の読み取りに失敗しました: " + error.message;
+          pairingState.textContent = "QR画像の読み取りに失敗しました: " + error.message + "。もう一度カメラを開始してください。";
+          stopQrScanner();
+          return;
+        }
+        if (result?.data && !qrProcessing) {
+          qrProcessing = true;
+          useQrPayload(result.data)
+            .catch((error) => {
+              query("#qrStatus").textContent = "QR読み取りエラー: " + error.message;
+            })
+            .finally(() => {
+              qrProcessing = false;
+              if (qrStream) qrFrame = requestAnimationFrame(scanFrame);
+            });
+          return;
+        }
+      }
+      qrFrame = requestAnimationFrame(scanFrame);
+    };
+    qrFrame = requestAnimationFrame(scanFrame);
+  } catch (error) {
+    await stopQrScanner();
+    query("#qrStatus").textContent = "カメラを開始できません: " + error.message;
+    pairingState.textContent = "カメラを開始できません: " + error.message + "。手入力でもペアリングできます。";
+  }
+}
+
+async function resetLocalData() {
+  const confirmed = window.confirm(
+    "通知履歴・このiPadのペアリング情報・保存済み認証情報をすべて削除します。削除後はAndroidから新しくペアリングし直す必要があります。続行しますか？"
+  );
+  if (!confirmed) return;
+  sessionGeneration += 1;
+  pendingReplyIds.clear();
+  stopPairingPolling();
+  try {
+    await stopQrScanner();
+    bridge?.close();
+    bridge = null;
+    key = null;
+    credential = null;
+    await clearAll();
+    window.location.reload();
+  } catch (error) {
+    state.textContent = "初期化に失敗しました: " + error.message;
+  }
+}
+
+async function lockApplication() {
+  if (securityMode !== "password") return;
+
+  // Invalidate in-flight work and remove sensitive content synchronously before
+  // awaiting camera shutdown, reducing the chance of an app-switcher snapshot.
+  sessionGeneration += 1;
+  pendingReplyIds.clear();
+  stopPairingPolling();
   bridge?.close();
   bridge = null;
   key = null;
   credential = null;
   query("#password").value = "";
-  app.classList.add("hidden");
+  query("#app").classList.add("hidden");
+  query("#securitySettings").classList.add("hidden");
   query("#unlock").classList.remove("hidden");
-  state.textContent = "ロック中";
+  query("#setup").classList.add("hidden");
+  query("#events").replaceChildren();
+  query("#count").textContent = "—";
+  pairingState.textContent = "";
+  state.textContent = "ロック中（通知内容は非表示）";
+
+  await stopQrScanner();
+}
+
+query("#initialSecurityMode").addEventListener("change", () => {
+  const passwordSelected = query("#initialSecurityMode").value === "password";
+  query("#initialPasswordFields").classList.toggle("hidden", !passwordSelected);
 });
+query("#setupButton").addEventListener("click", setupProtection);
+query("#unlockButton").addEventListener("click", unlockApplication);
+query("#resetButton").addEventListener("click", resetLocalData);
+query("#lockButton").addEventListener("click", lockApplication);
+query("#reconnectButton")?.addEventListener("click", reconnectBridge);
+query("#savePasswordButton").addEventListener("click", saveNewPassword);
+query("#disablePasswordButton").addEventListener("click", disablePassword);
+query("#pairButton").addEventListener("click", requestPairing);
+query("#scanButton").addEventListener("click", startQrScanner);
+query("#stopQrButton").addEventListener("click", stopQrScanner);
+
+async function initialize() {
+  try {
+    let storedMode = await get("meta", "securityMode");
+    const existingDeviceId = await get("meta", "deviceId");
+
+    // Previous releases always used a password but did not store a mode flag.
+    if (!storedMode && existingDeviceId) {
+      storedMode = "password";
+      await put("meta", "securityMode", storedMode);
+    }
+
+    if (storedMode === "none") {
+      const localKey = await get("meta", "localKey");
+      if (!localKey) throw new Error("パスワードなし用の鍵がありません。データを削除せず復旧手順を確認してください");
+      securityMode = "none";
+      key = await deriveLocalKey(localKey);
+      const keyCheck = await get("meta", "keyCheck");
+      if (keyCheck) {
+        const check = await open(key, keyCheck);
+        if (check.marker !== "notification-bridge-key-check-v1") throw new Error("passwordless_key_verification_failed");
+      }
+      await openApplication();
+    } else if (storedMode === "password") {
+      securityMode = "password";
+      query("#setup").classList.add("hidden");
+      query("#unlock").classList.remove("hidden");
+      state.textContent = "ロック中（通知内容は非表示）";
+    } else {
+      query("#setup").classList.remove("hidden");
+      query("#unlock").classList.add("hidden");
+      state.textContent = "初回設定：パスワードの有無を選んでください";
+    }
+  } catch (error) {
+    state.textContent = "初期化エラー: " + error.message;
+  }
+}
+
+document.addEventListener("visibilitychange", () => {
+  // Hide notification content automatically when a password-protected PWA
+  // leaves the foreground. The next visit requires the password again.
+  if (document.visibilityState === "hidden" && securityMode === "password" && key) {
+    lockApplication();
+  }
+});
+
+window.addEventListener("pagehide", () => {
+  stopQrScanner();
+});
+
+initialize();

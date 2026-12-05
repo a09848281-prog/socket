@@ -4,16 +4,21 @@ Do not call a release stable until all scenarios below pass on physical Android 
 
 | Scenario | Expected result |
 |---|---|
-| Network loss during notification publish | One visible notification after reconnection; no duplicate |
+| Network loss during notification publish | Sender retains the encrypted outbox record and retries; receiver deduplicates |
 | App process kill with pending outbox | Pending records are replayed after service restart |
-| Receiver restart before ACK | Sender retries; receiver deduplicates |
-| 100 notifications in a burst | No main-thread blocking; ordering per notification is preserved |
-| Token expiry while connected | Token refresh completes before expiry or reconnects safely |
-| Reconnect loop | Full-jitter backoff; no tight retry loop |
+| Receiver restart before ACK | Sender retries; receiver deduplicates using independent receipts |
+| 100 notifications in a burst | No main-thread blocking; revision checks prevent stale lifecycle events replacing newer state |
+| Token expiry while connected | Token refresh completes or connection failure is surfaced for retry |
+| Reconnect loop | Full-jitter backoff; scheduled outbox worker remains active after transient errors |
 | Duplicate reply command | Only one native reply PendingIntent invocation |
-| Notification removed before reply | Terminal `notification_missing` result, no crash |
-| IndexedDB quota failure | UI stays usable; surface a non-sensitive error |
-| PWA locked | No notification body rendered or copied |
+| Notification removed before reply | Terminal notification_missing result, no crash |
+| IndexedDB quota failure | UI remains usable and surfaces a non-sensitive error |
+| PWA locked | Notification body is removed from the DOM and Ably connection stops |
+| Duplicate pairing request after timeout | Same PWA identity receives idempotent pending_approval result |
+| Duplicate Android approval after timeout | Same approved namespace is returned |
+| Expired pairing | PWA removes pending ID and Android can create a new QR |
+| QR scan failure | Camera closes and manual pairing remains available |
+| GAS config updated | PWA fetches config.js with no-store and does not keep stale URL after a successful network fetch |
 
 ## Required telemetry
 
@@ -23,6 +28,11 @@ Record only operational, non-content metadata: connection state, event type, att
 
 - ACK timeout: 15 seconds
 - retry schedule: full jitter from 1 second, capped at 60 seconds
-- delivery retry budget: 10 attempts, then explicit failed state
-- processed-ID retention: 7 days or until a compacted snapshot supersedes it
+- Android outbox maximum age: 7 days; beyond that record is retained as a failed outcome
+- PWA visible notification history: newest 500 items and maximum 30 days
+- PWA event receipt/tombstone deduplication retention: 30 days
+- processed Android command ID retention: 7 days
+- failed Android outbox record retention: 30 days
 - reply TTL: 10 minutes
+
+Passing static tests does not prove physical-device behavior, GAS deployment configuration, CORS operation, or third-party notification RemoteInput compatibility. Those checks remain required for a stable release.
