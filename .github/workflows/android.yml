@@ -26,7 +26,14 @@ jobs:
         with:
           gradle-version: "9.6.0"
       - name: Build debug APK
-        run: gradle -p android :app:assembleDebug --no-daemon
+        env:
+          GAS_API_URL: \${{ vars.GAS_API_URL }}
+        run: |
+          if [ -z "$GAS_API_URL" ]; then
+            echo "Repository variable GAS_API_URL is required. Set it to the deployed GAS /exec URL."
+            exit 1
+          fi
+          gradle -p android :app:assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4
         with:
           name: notification-bridge-debug-apk
