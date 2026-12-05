@@ -4,13 +4,16 @@ on:
     branches: [main]
     paths: [pwa/**, .github/workflows/pages.yml]
   workflow_dispatch:
+
 permissions:
   contents: read
   pages: write
   id-token: write
+
 concurrency:
   group: pages
   cancel-in-progress: true
+
 jobs:
   deploy:
     environment:
@@ -19,6 +22,26 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Generate runtime configuration
+        env:
+          GAS_API_URL: ${{ vars.GAS_API_URL }}
+        run: |
+          if [ -z "$GAS_API_URL" ]; then
+            echo "Repository variable GAS_API_URL is required. Set it to the deployed GAS /exec URL."
+            exit 1
+          fi
+          node - <<'NODE'
+          const fs = require("node:fs");
+          const config = {
+            gasApiUrl: process.env.GAS_API_URL,
+            appVersion: "0.2.0"
+          };
+          fs.writeFileSync(
+            "pwa/config.js",
+            "window.APP_CONFIG = Object.freeze(" + JSON.stringify(config) + ");\\n",
+            { encoding: "utf8" }
+          );
+          NODE
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
