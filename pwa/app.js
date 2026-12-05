@@ -10,6 +10,7 @@ let bridge = null;
 let pairingTimer = null;
 let pairingCheckBusy = false;
 let securityMode = null;
+let sessionGeneration = 0;
 let qrStream = null;
 let qrFrame = null;
 
@@ -174,11 +175,15 @@ async function connect(namespace, deviceId) {
 }
 
 async function checkPairing(deviceId, pairingId) {
+  const generation = sessionGeneration;
+  const activeCredential = credential;
   const result = await gasRequest({
     action: "pairing.status",
     pairingId,
-    pwaCredential: credential
+    pwaCredential: activeCredential
   });
+  // A late response must not reconnect the PWA after the user has locked it.
+  if (generation !== sessionGeneration || !key) return;
   if (result.status === "approved" && result.namespace) {
     if (pairingTimer) clearInterval(pairingTimer);
     pairingTimer = null;
@@ -208,6 +213,7 @@ function startPairingPolling(deviceId, pairingId) {
 }
 
 async function openApplication() {
+  sessionGeneration += 1;
   const deviceId = await loadOrCreateIdentity();
   query("#deviceIdentity").textContent = "このPWAの端末ID: " + deviceId;
   query("#setup").classList.add("hidden");
@@ -305,6 +311,7 @@ async function changeProtection(newPassword) {
 
   const namespace = await get("meta", "namespace");
   const deviceId = await get("meta", "deviceId");
+  sessionGeneration += 1;
   bridge?.close();
   bridge = null;
 
@@ -364,7 +371,13 @@ async function changeProtection(newPassword) {
       : "パスワードなしです。開くと自動で起動します。このモードでは同じブラウザープロファイルにアクセスできる人からデータを保護できません。";
   } finally {
     // A failed key rotation leaves the old key valid; restore the live connection.
-    if (namespace && deviceId && key && credential) await connect(namespace, deviceId);
+    if (namespace && deviceId && key && credential) {
+      try {
+        await connect(namespace, deviceId);
+      } catch (error) {
+        state.textContent = "保護設定は保存されましたが、再接続に失敗しました: " + error.message;
+      }
+    }
   }
 }
 
@@ -398,6 +411,7 @@ async function disablePassword() {
 
 async function requestPairing() {
   try {
+    const generation = sessionGeneration;
     const deviceId = await get("meta", "deviceId");
     const pairingId = query("#pairingId").value.trim();
     const code = query("#pairingCode").value.trim();
@@ -411,6 +425,7 @@ async function requestPairing() {
       pwaDeviceId: deviceId,
       pwaCredentialHash: await sha256(credential)
     });
+    if (generation !== sessionGeneration || !key) return;
     await put("meta", "pairingId", pairingId);
     pairingState.textContent = "Android側の承認を待っています";
     startPairingPolling(deviceId, pairingId);
@@ -504,6 +519,8 @@ async function startQrScanner() {
 
 async function lockApplication() {
   if (securityMode !== "password") return;
+  sessionGeneration += 1;
+  pairingCheckBusy = false;
   await stopQrScanner();
   if (pairingTimer) clearInterval(pairingTimer);
   pairingTimer = null;
@@ -573,10 +590,10 @@ async function initialize() {
 }
 
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "hidden") {
-    // Keep the current connection only while the app remains unlocked.
-    // When the user explicitly locks, lockApplication closes it and clears the key.
-    return;
+  // Hide notification content automatically when a password-protected PWA
+  // leaves the foreground. The next visit requires the password again.
+  if (document.visibilityState === "hidden" && securityMode === "password" && key) {
+    lockApplication();
   }
 });
 
