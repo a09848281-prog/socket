@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#172033">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <title>Notification Bridge</title>
+</head>
+<body>
+  <main>
+    <h1>Notification Bridge</h1>
+    <p id="connection-state" aria-live="polite">未接続</p>
+    <p id="privacy-state">ロック中は通知本文を表示しません。</p>
+    <section aria-labelledby="events-heading">
+      <h2 id="events-heading">受信状態</h2>
+      <output id="event-count">0 件</output>
+    </section>
+  </main>
+  <script src="./config.js"></script>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

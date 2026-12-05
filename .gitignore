@@ -1,0 +1,10 @@
+# Local and generated configuration
+local.properties
+*.keystore
+*.jks
+.env
+.env.*
+!*.example.*
+pwa/config.js
+android/app/build/
+android/.gradle/
