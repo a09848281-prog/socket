@@ -69,6 +69,18 @@ GAS を後から修正した場合は、保存だけでなく「デプロイを�
 
 これは GET の稼働確認です。Sheets と Ably の接続や、PWA からの POST が成功したことまでは意味しません。
 
+### 4-1. 今回の更新コードを既存GASへ反映する場合
+
+この更新では、短い11文字のペアリングIDを受け付けるため、GAS側の検証も変更しています。既に古い版のGASをデプロイ済みの場合、GitHub側だけを更新しても短いIDは拒否されます。
+
+1. PR #2をmainへ取り込んだ後、GitHubの `gas/Code.gs` を開き、全文をコピーします。
+2. 既存のGoogle Apps Scriptプロジェクトを開き、Code.gsを新しい内容に置き換えて保存します。
+3. 「デプロイ」→「デプロイを管理」から既存Webアプリの編集を開き、「バージョン」を「新バージョン」にしてデプロイします。
+4. 既存デプロイを更新すれば、通常は同じ `/exec` URLを継続利用できます。GitHubの `GAS_API_URL` を変更する必要はありません。
+5. ブラウザーで既存の `/exec` URLを開き、`{"ok":true,"service":"notification-bridge","version":2}` が返ることを確認します。
+
+Ably API keyやSpreadsheet IDのスクリプトプロパティは変更しません。秘密鍵をGitHubやQRコードへコピーしないでください。
+
 ## 5. GitHub の設定（GAS URL はここに一度だけ登録）
 
 1. socket リポジトリ（https://github.com/a09848281-prog/socket）を開きます。
