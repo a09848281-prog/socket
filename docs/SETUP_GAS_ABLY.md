@@ -1,6 +1,6 @@
 # セットアップ手順（GAS・Sheets・Ably・Android・PWA）
 
-この手順は v1.6.0 のリリース候補コードの実装に対応します。順番どおり設定してください。Ably の秘密鍵を GitHub、Android、PWA に置いてはいけません。
+この手順は v1.7.0 のリリース候補コードの実装に対応します。順番どおり設定してください。Ably の秘密鍵を GitHub、Android、PWA に置いてはいけません。
 
 ## 全体の流れ
 
@@ -73,13 +73,13 @@ GAS を後から修正した場合は、保存だけでなく「デプロイを�
 
 v1.5.1では短い11文字のペアリングID、pairing.requestの再試行、pairing.approveの冪等性などを扱うため、GAS側の処理も変更しています。既に古い版のGASをデプロイ済みの場合、GitHub側だけを更新しても短いIDは拒否されます。
 
-1. v1.6.0の変更をmainへ反映した後、GitHubの `gas/Code.gs` を開き、全文をコピーします。
+1. v1.7.0の変更をmainへ反映した後、GitHubの `gas/Code.gs` を開き、全文をコピーします。
 2. 既存のGoogle Apps Scriptプロジェクトを開き、Code.gsを新しい内容に置き換えて保存します。
 3. 「デプロイ」→「デプロイを管理」から既存Webアプリの編集を開き、「バージョン」を「新バージョン」にしてデプロイします。
 4. 既存デプロイを更新すれば、通常は同じ `/exec` URLを継続利用できます。GitHubの `GAS_API_URL` を変更する必要はありません。
 5. ブラウザーで既存の `/exec` URLを開き、`{"ok":true,"service":"notification-bridge","version":2}` が返ることを確認します。
 
-Ably API keyやSpreadsheet IDのスクリプトプロパティは変更しません。秘密鍵をGitHubやQRコードへコピーしないでください。
+Ably API keyやSpreadsheet IDのスクリプトプロパティは変更しません。GAS側では公開APIのレート制限、Pairing行数上限、期限切れ履歴の整理を追加しています。秘密鍵をGitHubやQRコードへコピーしないでください。
 
 ## 5. GitHub の設定（GAS URL はここに一度だけ登録）
 
@@ -102,7 +102,7 @@ Pages workflow は Repository Variable GAS_API_URL から pwa/config.js を自�
 
 初回に Pages を有効にしていないと actions/configure-pages で失敗します。先に手順6-2を行ってください。
 
-## 7. Web Push の設定（v1.6.0）
+## 7. Web Push の設定（v1.7.0）
 
 Web Push を使う場合のみ必要です。通常の PWA 表示中に Ably で通知一覧を更新するだけなら、ブラウザー通知の許可は不要です。PWAを閉じている間に iPad の通知センターへ表示するには、Web Push の許可と登録が必要です。
 
@@ -110,7 +110,7 @@ Web Push を使う場合のみ必要です。通常の PWA 表示中に Ably で
 
 1. Ably Dashboard で対象アプリの API Keys を開き、GASが使うAPI keyに `push-subscribe` をリソース `*` で許可します。これはAPI keyが発行できるtokenの上限です。GASがPWAへ発行する短期tokenは、ペアごとの `bridge.<ID>.notifications` チャンネルだけに `push-subscribe` を付けるように制限しています。API key側に許可されていないcapabilityはtoken側で追加できません。
 2. 対象アプリの Rules で新しい rule を作り、match expression を `*` にして Push notifications を有効にします。
-3. `*` は Ably の全 channel に一致します。現在の channel 名は `bridge.<UUID>.notifications` のようにドット区切りで、Ably の rule のワイルドカードはコロン区切りの segment で判定されます。そのため `bridge:*` では一致しません。今回の実装では Push payload を通知 channel の `notification.created` にだけ付けますが、`*` rule は全 channel を対象にする点に注意してください。
+3. `*` は Ably の全 channel に一致します。現在の channel 名は `bridge.<UUID>.notifications` のようにドット区切りで、Ably の rule のワイルドカードはコロン区切りの segment で判定されます。そのため `bridge:*` では一致しません。今回の実装では通知作成と通知削除イベントにPush payloadを付けます。削除イベントは対応するOS通知を閉じる制御データとして扱います。`*` rule は全 channel を対象にする点に注意してください。
 4. 既存の Ably API key は削除・再発行せず、必要な capability だけを確認・追加してください。
 
 ### iPad 側
@@ -130,7 +130,7 @@ iPadOS 16.4 以降の Web Push はホーム画面に追加した Web アプリ�
 - PWAを閉じている／バックグラウンドで停止しているとき：Ably Web Push が OS の通知機構を通じて通知を表示します。ネットワーク、ブラウザー、OS の設定によって遅延・不達があり得るため、即時性を絶対保証するものではありません。
 - Web Push の解除は PWA の「Web Push を停止する」で行います。iPad の「通知を許可」自体を拒否または OS 設定でオフにした場合、PWA の通常の Ably 受信には影響しませんが、OS 通知は表示されません。
 
-## 8. Android フォアグラウンド常駐の開始・停止（v1.6.0）
+## 8. Android フォアグラウンド常駐の開始・停止（v1.7.0）
 
 1. Android で Notification Bridge を開き、通知へのアクセスを許可します。
 2. Android 13 以降では、常駐状態を通知欄に表示するための通知許可も求められます。拒否してもフォアグラウンドサービスは起動できますが、常駐通知は通知欄で見えず、タスクマネージャー側の表示になります。
@@ -150,7 +150,7 @@ iPadOS 16.4 以降の Web Push はホーム画面に追加した Web アプリ�
 4. ZIP を展開して app-debug.apk を Android スマートフォンへ移します。
 5. Android の設定で、必要に応じてこの APK のインストールを許可してインストールします。
 
-Android workflow は安定版の Android SDK API 36 を使い、APK Artifactは90日保持します。v1.6.0はversionCode 6 / versionName 1.6.0です。Android workflow も Repository Variable GAS_API_URL を読み込みます。未登録の場合はコンパイル確認用 APK を警告付きで作成しますが、接続先が空なのでペアリングはできません。実際に使う APK を作る前に必ず変数を登録し、Actions を再実行してください。
+Android workflow は安定版の Android SDK API 36 を使い、APK Artifactは90日保持します。v1.7.0はversionCode 6 / versionName 1.6.0です。Android workflow も Repository Variable GAS_API_URL を読み込みます。未登録の場合はコンパイル確認用 APK を警告付きで作成しますが、接続先が空なのでペアリングはできません。実際に使う APK を作る前に必ず変数を登録し、Actions を再実行してください。
 
 ### Android Studio でローカルビルドする方法
 
