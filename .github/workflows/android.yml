@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   apk:
@@ -41,3 +41,16 @@ jobs:
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 90
+      - name: Publish GitHub Release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          APK_PATH="android/app/build/outputs/apk/debug/app-debug.apk"
+          if gh release view v1.7.0 >/dev/null 2>&1; then
+            gh release upload v1.7.0 "$APK_PATH" --clobber
+          else
+            gh release create v1.7.0 "$APK_PATH" \
+              --title "Notification Bridge v1.7.0" \
+              --notes-file docs/RELEASE_NOTES_v1.7.0.md
+          fi
