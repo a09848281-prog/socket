@@ -30,6 +30,7 @@ class NotificationRelayService : NotificationListenerService() {
     }
 
     override fun onListenerDisconnected() {
+        if (instance === this) instance = null
         BridgeRuntime.stop()
         super.onListenerDisconnected()
         // Ask Android to bind this listener again after a system disconnect.
