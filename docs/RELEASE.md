@@ -31,21 +31,21 @@ GitHub PagesのHTTPS URLをiPad Safariで開きます。必要に応じてSafari
 
 ## GAS更新（利用者側で必要）
 
-v1.6.0では短い11文字のペアリングID、同一要求の再試行、承認の冪等性など、GAS側にも変更があります。GitHub Pagesを更新しただけでは、既存GASは自動更新されません。
+v1.7.0では短い11文字のペアリングID、同一要求の再試行、承認の冪等性など、GAS側にも変更があります。GitHub Pagesを更新しただけでは、既存GASは自動更新されません。
 
-1. mainへv1.6.0を反映した後、リポジトリのgas/Code.gsを開いて全文をコピーします。
+1. mainへv1.7.0を反映した後、リポジトリのgas/Code.gsを開いて全文をコピーします。
 2. 既存のGoogle Apps ScriptプロジェクトのCode.gsを置き換えて保存します。
 3. 「デプロイ」→「デプロイを管理」→既存Webアプリの編集を開き、「新バージョン」を選んでデプロイします。
 4. 既存デプロイを編集すれば通常は同じ/exec URLを使い続けられます。GitHubのGAS_API_URLは通常変更不要です。
 5. ABLY_API_KEYとSPREADSHEET_IDのScript Propertiesは消去・変更しないでください。
 
-## v1.6.0 追加機能と手動設定
+## v1.7.0 追加機能と手動設定
 
 - Androidの「常駐接続を開始（フォアグラウンド）」で転送サービスを開始し、「常駐接続を停止」で停止します。
 - Androidの「接続テスト通知を送信」でAbly送信経路を確認できます。
 - PWAの「設定」からWeb Pushを有効化・停止できます。iPadではホーム画面に追加したWebアプリを起動し、ボタンを押して通知を許可してください。
 - Ably DashboardでPWA用API keyのpush-subscribe capabilityを許可し、Push Ruleを作成してください。設定詳細はSETUP_GAS_ABLY.mdを参照してください。
-- v1.6.0のGAS Code.gsに更新し、既存Web Appを新バージョンとして再デプロイしてください。
+- v1.7.0のGAS Code.gsに更新し、既存Web Appを新バージョンとして再デプロイしてください。
 
 ## 公開後の確認
 
