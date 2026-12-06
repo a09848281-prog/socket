@@ -155,6 +155,7 @@ assert.ok(bridgeRuntime.includes("onSuccess(result: PublishResult?)"), "Android 
 assert.ok(bridgeRuntime.includes("onError(reason: ErrorInfo?)"), "Android publish failure callback is missing");
 assert.ok(bridgeRuntime.includes("inFlightPublishes"), "Duplicate in-flight Android publishes are not suppressed");
 assert.ok(bridgeRuntime.includes("observeChannel(\"ACK\""), "Android ACK channel state monitoring is missing");
+assert.ok(bridgeRuntime.includes("scheduleClientRestart(it)"), "Terminal Ably channel failure must restart the client");
 assert.ok(bridgeRuntime.includes("store.markPushAttempted(record.eventId)") &&
   bridgeRuntime.indexOf("onSuccess(result: PublishResult?)") < bridgeRuntime.indexOf("store.markPushAttempted(record.eventId)"),
   "Push success state must be persisted only after Ably publish success");
