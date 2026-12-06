@@ -1,6 +1,6 @@
 # セットアップ手順（GAS・Sheets・Ably・Android・PWA）
 
-この手順は v1.7.0 のリリース候補コードの実装に対応します。順番どおり設定してください。Ably の秘密鍵を GitHub、Android、PWA に置いてはいけません。
+この手順は v1.7.3 のコードに対応します。順番どおり設定してください。Ably の秘密鍵を GitHub、Android、PWA に置いてはいけません。
 
 ## 全体の流れ
 
@@ -250,3 +250,9 @@ PWAに「Client configured authentication provider request failed」と表示さ
 | GAS_RESPONSE_NOT_JSON | GASがJSON以外を返した | Webアプリの/exec URLとデプロイを確認 |
 
 v1.7.2ではGASコードも変更されています。GitHubのmainに反映された後、最新の gas/Code.gs をApps Scriptへ貼り付け、デプロイを管理 → 編集 → 新バージョン → デプロイを実行してください。既存の/exec URLは通常そのまま維持できます。APIキーやtokenそのものは、画面・チャット・ログに貼らないでください。
+
+## 11. v1.7.3 認証待ち時間の修正
+
+v1.7.3ではAblyの認証コールバック待ち時間を25秒にし、PWAからGASへの最大20秒の通信待ちより先にAblyが打ち切らないようにしました。Android側もGAS接続15秒・応答読み取り20秒に対して、Ably接続待ち時間を45秒にしています。
+
+v1.7.2でGAS/Code.gsのエラー診断処理も変更しています。まだ更新していなければ、mainの gas/Code.gs をApps Scriptへ反映し、「デプロイを管理」→編集→「新バージョン」→「デプロイ」で更新してください。既存の/exec URLは通常変わりません。AblyのAPIキーやtokenをチャットで共有しないでください。
