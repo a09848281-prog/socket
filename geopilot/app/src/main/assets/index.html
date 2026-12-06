@@ -90,10 +90,14 @@ window.onRealLocationResult=function(result){
     if(polygon){map.removeLayer(polygon);polygon=null}
     polygonPoints=[];
     circle=L.circle([result.lat,result.lon],{radius:radius,color:'#4da3ff',fillColor:'#4da3ff',fillOpacity:.13,weight:2}).addTo(map);
-    const path=circleRoute($('pattern').value);
+    const generated=circleRoute($('pattern').value);
+    const origin={lat:result.lat,lon:result.lon};
+    const path=[origin].concat(generated);
+    const last=path[path.length-1];
+    if(map.distance([last.lat,last.lon],[origin.lat,origin.lon])>1)path.push(origin);
     if(routeLine)map.removeLayer(routeLine);
     routeLine=L.polyline(path.map(function(p){return[p.lat,p.lon]}),{color:'#e98b37',weight:4}).addTo(map);
-    $('routeInfo').textContent='実位置を起点にしたルート: '+path.length+'地点';
+    $('routeInfo').textContent='実位置から出発するルート: '+path.length+'地点';
     map.fitBounds(circle.getBounds());
     startSimulation(path);
   }else{
