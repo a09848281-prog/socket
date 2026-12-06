@@ -171,8 +171,11 @@ assert.ok(mainActivity.includes("diagnosticTask?.let(handler::removeCallbacks)")
 assert.ok(mainActivity.includes("handler.postDelayed(this, 2000)"),
   "Android Ably diagnostic status is not refreshed while visible");
 assert.ok(bridgeRuntime.includes("connectionState"), "Android Ably state is not exposed");
-assert.ok(bridgeRuntime.includes('notificationChannel?.let { "通知='),
-  "Android diagnostics must include notification channel state");
+assert.ok(bridgeRuntime.includes('channelDiagnostics[label] = channel.state.toString()') &&
+  bridgeRuntime.includes('observeChannel("通知"') &&
+  bridgeRuntime.includes('observeChannel("ACK"') &&
+  bridgeRuntime.includes('observeChannel("返信"'),
+  "Android diagnostics must monitor all three channel states");
 assert.ok(bridgeRuntime.includes("catch (error: Exception) {"),
   "Android outbox publish errors must be captured for diagnostics");
 assert.ok(bridgeRuntime.includes('equals("connected"'),
