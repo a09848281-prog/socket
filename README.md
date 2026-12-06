@@ -1,6 +1,6 @@
 # Android Notification Bridge
 
-Android に届いた通知を、ペアリングした PWA へリアルタイム転送する個人利用向けプロジェクトです。現在のコードバージョンは v1.7.0（Android versionCode 7）です。PWA からは、元の Android 通知に返信用 RemoteInput アクションが存在する場合に限り、Android のネイティブ返信処理を呼び出します。
+Android に届いた通知を、ペアリングした PWA へリアルタイム転送する個人利用向けプロジェクトです。現在のコードバージョンは v1.7.1（Android versionCode 8）です。PWA からは、元の Android 通知に返信用 RemoteInput アクションが存在する場合に限り、Android のネイティブ返信処理を呼び出します。
 
 ## 現在の実装
 
@@ -51,3 +51,14 @@ Android に届いた通知を、ペアリングした PWA へリアルタイム�
 - GASの公開APIにレート制限とPairingシートの整理を追加。
 
 Android 13 / iPad 9の実機、ユーザーのGAS / Sheets / Ably環境での配送試験は別途必要です。CI成功だけで実配送済みとは判定しません。
+
+
+## v1.7.1 iPad Web Push許可処理の修正
+
+- iPadOSで通知許可ポップアップが出ない問題に対し、ユーザーのボタン操作直後に `Notification.requestPermission()` を同期的に呼び出してからAblyの非同期Push登録を開始するよう修正。
+- Ably接続・通知チャンネルの準備状態を許可要求の前に確認し、準備未完了のまま不要な許可ダイアログを表示しないよう変更。
+- Push登録失敗時、状態表示の再描画で原因メッセージが消えないよう修正。
+- Service Workerキャッシュを更新して古いPWAコードが残る可能性を低減。
+- GAS API、スプレッドシート構成、Ably APIキー自体の変更はありません。GASの再デプロイは不要です。
+
+iPad 9での通知許可・Push配送は、公開後に実機で最終確認が必要です。
