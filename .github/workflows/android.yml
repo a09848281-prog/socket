@@ -52,5 +52,6 @@ jobs:
           else
             gh release create v1.7.0 "$APK_PATH" \
               --title "Notification Bridge v1.7.0" \
+              --target "$GITHUB_SHA" \
               --notes-file docs/RELEASE_NOTES_v1.7.0.md
           fi
