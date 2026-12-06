@@ -1,4 +1,4 @@
-# v1.6.0 100項目バグ・障害監査台帳
+# v1.7.0 100項目バグ・障害監査台帳
 
 対象：main v1.5.1 と v1.6.0 修正ブランチ
 監査方法：コード静的レビュー、関数間のデータフロー確認、Ably公式仕様・Android仕様との照合
@@ -123,7 +123,7 @@
 | 99 | Google Play配布時にspecialUse FGS用途の審査要件を満たせない | Play Consoleポリシー確認。現状は個人用debug APK |
 | 100 | debug署名APKの更新・release署名切替で既存インストールと衝突する | 署名情報・versionCode・上書き更新を確認 |
 
-## v1.6.0で行った変更と残る判定
+## v1.7.0で行った変更と残る判定
 
 - Ably接続待機は45秒の診断待機に変更し、ローカルタイムアウトだけでclientをcloseしない。
 - Android側は接続stateと最後のreasonを記録する。OutboxはAbly connected前に送信試行を消費しない。
@@ -140,3 +140,23 @@
 - PWA v2 `channel.subscribe()` が返すattach Promiseを旧コードが無視していた。通知チャネルやACKチャネルだけがattach失敗した場合に、未処理Promise rejectionとなり、全体のAbly接続状態だけでは理由を区別できなかった。v1.6.0ではPromiseをcatchし、`notifications_attach_failed` / `acks_attach_failed` として表示する。
 - PWA tokenに全channel向け`push-subscribe`を追加していたため、必要な権限を超えていた。v1.6.0ではペア固有の`<namespace>.notifications`のみに絞った。API key側の`*`はトークン発行上限として必要だが、発行されるtokenは単一channel scope。
 - Androidの診断表示にconnectionだけでなくnotifications / ACK / commands channelのstateを併記し、publish失敗理由も表示する。
+
+ 
+## v1.7.0 追加修正（通信・Push重点）
+
+| 指摘 | 対応 | 検証 |
+|---|---|---|
+| Ably Publish完了前にPush送信済み扱いとなる | Android `publish(Message, Callback)` を使用し、成功後にPush状態とACK期限を保存。失敗はOutboxへ戻す | Android CIでコンパイル確認が必要。実通信は実機必須 |
+| Android ACK / commands channelの失敗を見落とす | 3チャネルのstate/reasonを購読して診断表示 | 実チャネル障害注入は未実施 |
+| 再接続操作でPWA購読が重複する | namespace単位で接続・購読配線を一度だけ実行 | Node回帰テスト追加 |
+| 通知更新のPushが別々に蓄積する | OS通知tagをAndroid notificationKeyに統一 | Service Worker回帰テスト追加 |
+| Android側で削除した通知がOS通知センターに残る | dismiss制御Pushで同じtagの通知を閉じる | Service Worker回帰テスト追加。iPad実機未確認 |
+| 通知タップで同origin別アプリを開く | Service Worker scope内のwindowのみfocus | Service Worker回帰テスト追加 |
+| GAS公開APIがIDを変えてレート制限を回避できる | グローバル＋端末/要求単位のレート制限とPairing行数上限を追加 | GAS実環境の負荷・同時実行は未検証 |
+| Pairingシートの行数増加による遅延 | 一括読み取り・一括書き込み・30日超の古い履歴整理 | 大量データ負荷試験は未実施 |
+| GAS呼び出しが無期限待機する | PWA側に20秒 timeout | ネットワーク遮断試験はCI外 |
+| Android Activity終了後も診断Handlerが残る | onDestroyで定期Runnableを解除 | 実機回転試験未実施 |
+| FGS起動失敗後に有効フラグだけ残る | 起動失敗時にforegroundEnabled=falseへ戻す | Android実機の拒否試験未実施 |
+| 再ペアリング後に旧Pushが残る | 新しいpairing.request前に旧channelのPush解除を試みる | Ably Dashboardの登録状態確認は実機必須 |
+
+100項目のうち#56–100は依然として現地環境・物理端末で必要な試験です。CI合格だけで通信成功・バックグラウンド配送を保証しません。
