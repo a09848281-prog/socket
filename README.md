@@ -1,6 +1,6 @@
 # Android Notification Bridge
 
-Android に届いた通知を、ペアリングした PWA へリアルタイム転送する個人利用向けプロジェクトです。現在のコードバージョンは v1.7.2（Android versionCode 9）です。PWA からは、元の Android 通知に返信用 RemoteInput アクションが存在する場合に限り、Android のネイティブ返信処理を呼び出します。
+Android に届いた通知を、ペアリングした PWA へリアルタイム転送する個人利用向けプロジェクトです。現在のコードバージョンは v1.7.3（Android versionCode 10）です。PWA からは、元の Android 通知に返信用 RemoteInput アクションが存在する場合に限り、Android のネイティブ返信処理を呼び出します。
 
 ## 現在の実装
 
@@ -69,3 +69,6 @@ Ablyの「Client configured authentication provider request failed」だけで�
 
 ## 商用化の準備状況
 現時点ではdebug署名APKで、実機E2E・負荷試験・第三者セキュリティ試験・法務確認・運用監視・SLAは未完了です。商用公開前の作業と判定は docs/COMMERCIAL_READINESS.md を参照してください。
+
+## v1.7.3 認証待ち時間の整合
+Ably JS SDKの認証コールバック待ち時間を25秒、AndroidのAbly接続待ち時間を45秒に設定し、GASへの最大応答待ち時間より先にAblyが失敗扱いにする可能性を減らしました。詳細は docs/RELEASE_NOTES_v1.7.3.md を参照してください。
