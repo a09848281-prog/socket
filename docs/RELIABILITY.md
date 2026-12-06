@@ -56,7 +56,7 @@ Passing static tests does not prove physical-device behavior, GAS deployment con
 - Android notifications / ACK / commands channel state and error reason are visible independently.
 - PWA repeated reconnect does not attach duplicate channel listeners.
 - PWA namespace replacement closes old scoped realtime client.
-- Web Push update uses a stable notificationKey tag; dismissal closes the matching OS notification.
+- Web Push update uses a stable notificationKey tag; dismissal replaces sensitive content with a generic visible removal notice. Safari does not support silent Push.
 - notificationclick focuses only a same-origin window inside the PWA service-worker scope.
 - GAS pairing endpoints have global and per-identity rate limits; old pairing history is batched and pruned.
 - PWA GAS requests terminate after 20 seconds with an explicit timeout error.
