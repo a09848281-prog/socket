@@ -110,7 +110,7 @@ Web Push を使う場合のみ必要です。通常の PWA 表示中に Ably で
 
 1. Ably Dashboard で対象アプリの API Keys を開き、GASが使うAPI keyに `push-subscribe` をリソース `*` で許可します。これはAPI keyが発行できるtokenの上限です。GASがPWAへ発行する短期tokenは、ペアごとの `bridge.<ID>.notifications` チャンネルだけに `push-subscribe` を付けるように制限しています。API key側に許可されていないcapabilityはtoken側で追加できません。
 2. 対象アプリの Rules で新しい rule を作り、match expression を `*` にして Push notifications を有効にします。
-3. `*` は Ably の全 channel に一致します。現在の channel 名は `bridge.<UUID>.notifications` のようにドット区切りで、Ably の rule のワイルドカードはコロン区切りの segment で判定されます。そのため `bridge:*` では一致しません。今回の実装では通知作成と通知削除イベントにPush payloadを付けます。削除イベントは対応するOS通知を閉じる制御データとして扱います。`*` rule は全 channel を対象にする点に注意してください。
+3. `*` は Ably の全 channel に一致します。現在の channel 名は `bridge.<UUID>.notifications` のようにドット区切りで、Ably の rule のワイルドカードはコロン区切りの segment で判定されます。そのため `bridge:*` では一致しません。今回の実装では通知作成と通知削除イベントにPush payloadを付けます。削除イベントは同じtagのOS通知を一般的な削除済み表示へ置き換えます。SafariはサイレントPushをサポートしないため、削除時もユーザーに見える通知として扱います。`*` rule は全 channel を対象にする点に注意してください。
 4. 既存の Ably API key は削除・再発行せず、必要な capability だけを確認・追加してください。
 
 ### iPad 側
