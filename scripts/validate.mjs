@@ -122,7 +122,8 @@ assert.ok(sw.includes('showNotification('), "Service Worker does not display pus
 assert.ok(sw.includes('addEventListener("notificationclick"'), "Push click handler is missing");
 assert.ok(sw.includes('data.notificationKey'), "Stable notification key is missing from Push display");
 assert.ok(sw.includes('data.action === "dismiss"'), "Notification dismissal push handling is missing");
-assert.ok(sw.includes('registration.getNotifications({ tag })'), "Removed Android notifications must close matching OS notifications");
+assert.ok(sw.includes('body: "Android側で通知が削除されました"'),
+  "Removed notification Push must replace sensitive content with a visible generic notice for Safari");
 assert.ok(sw.includes('clientUrl.pathname.startsWith(scope.pathname)'), "Notification click must stay inside app scope");
 assert.ok(app.includes('navigator.serviceWorker.getRegistration()'), "PWA must verify local Push registration");
 assert.ok(app.includes("GAS_TIMEOUT_20S"), "GAS requests must have a bounded timeout");
