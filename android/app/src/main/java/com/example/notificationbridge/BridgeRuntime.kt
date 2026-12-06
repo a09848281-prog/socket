@@ -42,6 +42,7 @@ object BridgeRuntime {
         private set
     @Volatile var lastConnectionError: String? = null
         private set
+    @Volatile private var lastAuthCallbackError: String? = null
 
     fun diagnosticText(): String {
         val channelSummary = if (channelDiagnostics.isEmpty()) "" else
@@ -96,6 +97,7 @@ object BridgeRuntime {
 
             connectionState = "Ably接続開始"
             lastConnectionError = null
+            lastAuthCallbackError = null
             val store = database ?: OutboxDatabase(context).also { database = it }
             reliableOutbox = reliableOutbox ?: ReliableOutbox(store)
 
@@ -103,13 +105,29 @@ object BridgeRuntime {
                 val options = ClientOptions().apply {
                     clientId = deviceId
                     authCallback = Auth.TokenCallback { _ ->
-                        GasApi.post(
-                            BuildConfig.GAS_API_URL,
-                            JSONObject()
-                                .put("action", "token.issue")
-                                .put("deviceId", deviceId)
-                                .put("credential", credential)
-                        ).getString("token")
+                        try {
+                            val token = GasApi.post(
+                                BuildConfig.GAS_API_URL,
+                                JSONObject()
+                                    .put("action", "token.issue")
+                                    .put("deviceId", deviceId)
+                                    .put("credential", credential)
+                            ).getString("token")
+                            lastAuthCallbackError = null
+                            token
+                        } catch (error: Exception) {
+                            // Keep the GAS error code visible instead of showing only
+                            // Ably's generic "authentication provider request failed".
+                            // Never include credentials, endpoint URLs, or response bodies.
+                            val detail = (error.message ?: error.javaClass.simpleName)
+                                .take(80)
+                                .replace(Regex("[^A-Za-z0-9_ -]"), "")
+                            val diagnostic = if (detail.startsWith("GAS")) detail else "GAS_$detail"
+                            lastAuthCallbackError = diagnostic
+                            lastConnectionError = "認証トークン取得失敗: $diagnostic"
+                            connectionState = "認証エラー"
+                            throw error
+                        }
                     }
                 }
 
@@ -118,15 +136,19 @@ object BridgeRuntime {
                 client.connection.on { change ->
                     val state = change.current.toString()
                     connectionState = state
-                    lastConnectionError = change.reason?.message
                     if (state.equals("connected", ignoreCase = true)) {
+                        lastAuthCallbackError = null
+                        lastConnectionError = null
                         worker.execute {
                             // A connected transport is not enough to reset backoff:
                             // wait until both required subscription channels are attached.
                             resetReconnectBackoffIfReady()
                             flushOutbox()
                         }
-                    } else if (state.equals("failed", ignoreCase = true)) {
+                    } else {
+                        lastConnectionError = lastAuthCallbackError ?: change.reason?.message
+                    }
+                    if (state.equals("failed", ignoreCase = true)) {
                         worker.execute { scheduleClientRestart(service) }
                     }
                 }

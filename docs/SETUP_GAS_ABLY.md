@@ -228,3 +228,25 @@ Apps Script の Content Service はリダイレクトします。PWA の実ブ�
 - Android の RemoteInput がない通知は、PWA から返信できません。
 
 セットアップ完了後も docs/BUG_AUDIT.md と docs/RELIABILITY.md の確認を行ってください。
+
+
+## 10. v1.7.2 認証エラーの確認
+
+PWAに「Client configured authentication provider request failed」と表示された場合は、v1.7.2で表示される診断コードを確認してください。Ablyが隠していたGAS側の認証エラーを分けて表示します。
+
+| 診断コード | 意味 | 対応 |
+|---|---|---|
+| GAS_authentication_failed | 保存済み端末認証情報が一致しない | Androidと再ペアリング |
+| GAS_device_not_found | Devicesシートに端末がない | Androidと再ペアリング |
+| GAS_device_revoked | 端末が解除済み | Androidと再ペアリング |
+| GAS_server_misconfigured | GAS Script Propertiesが不足 | ABLY_API_KEY と SPREADSHEET_ID を確認 |
+| GAS_ably_http_401 | AblyがAPIキーを拒否 | API key名・secretを確認 |
+| GAS_ably_http_403 | Ablyが権限不足で拒否 | API key capabilityと対象Ablyアプリを確認 |
+| GAS_ably_http_400 | Ablyがトークン要求を拒否 | capabilityと要求内容を確認 |
+| GAS_ably_http_429 | Ably側の要求上限 | 時間をおいて再接続 |
+| GAS_ably_transport_error | GASからAblyへの外部通信失敗 | Apps Scriptの実行数でエラーを確認 |
+| GAS_NETWORK_ERROR | iPadからGASへ到達できない | ネット接続とGAS /exec URLを確認 |
+| GAS_TIMEOUT_20S | GAS応答が20秒を超えた | Apps Scriptの実行数とサービス状態を確認 |
+| GAS_RESPONSE_NOT_JSON | GASがJSON以外を返した | Webアプリの/exec URLとデプロイを確認 |
+
+v1.7.2ではGASコードも変更されています。GitHubのmainに反映された後、最新の gas/Code.gs をApps Scriptへ貼り付け、デプロイを管理 → 編集 → 新バージョン → デプロイを実行してください。既存の/exec URLは通常そのまま維持できます。APIキーやtokenそのものは、画面・チャット・ログに貼らないでください。

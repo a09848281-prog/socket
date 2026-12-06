@@ -11,6 +11,7 @@ export class RealtimeBridge {
     this.commands = null;
     this.acks = null;
     this.wiredNamespace = null;
+    this.lastAuthFailure = null;
   }
 
   async request(payload) {
@@ -36,6 +37,7 @@ export class RealtimeBridge {
       return result;
     } catch (error) {
       if (error?.name === "AbortError") throw new Error("GAS_TIMEOUT_20S");
+      if (error?.name === "TypeError") throw new Error("GAS_NETWORK_ERROR");
       throw error;
     } finally {
       clearTimeout(timeout);
@@ -55,18 +57,37 @@ export class RealtimeBridge {
     if (this.client && this.wiredNamespace && this.wiredNamespace !== namespace) this.close();
     if (!this.client) {
       const options = {
-        authCallback: async (_params, callback) => {
-          try {
-            const details = await this.token();
-            callback(null, {
-              token: details.token,
-              expires: details.expires,
-              capability: details.capability,
-              clientId: this.deviceId
+        authCallback: (_params, callback) => {
+          // Ably's callback API is deliberately kept callback-based. Keep the
+          // originating GAS error before passing it to Ably, which otherwise
+          // reports only the generic 40170 authentication-provider failure.
+          this.token()
+            .then((details) => {
+              const expires = Number(details?.expires);
+              if (!details || typeof details.token !== "string" || !details.token ||
+                  !Number.isFinite(expires) || expires <= Date.now()) {
+                throw new Error("GAS_TOKEN_RESPONSE_INVALID");
+              }
+              return { ...details, expires };
+            })
+            .then((details) => {
+              this.lastAuthFailure = null;
+              callback(null, {
+                token: details.token,
+                expires: details.expires,
+                capability: details.capability,
+                clientId: this.deviceId
+              });
+            }, (error) => {
+              const code = String(error?.message || "GAS_AUTH_UNKNOWN");
+              this.lastAuthFailure = { code, message: code };
+              this.onState?.({
+                current: "auth_callback_failed",
+                reason: code,
+                code
+              });
+              callback(error, null);
             });
-          } catch (error) {
-            callback(error, null);
-          }
         }
       };
       if (window.AblyPushPlugin) {
@@ -79,10 +100,14 @@ export class RealtimeBridge {
     if (this.wiredNamespace !== namespace) {
       const connection = this.client.connection;
       connection.on((change) => {
-        const reason = change.reason?.message || change.reason?.code || "";
+        const current = String(change.current);
+        if (current === "connected") this.lastAuthFailure = null;
+        const rawReason = change.reason?.message || change.reason?.code || "";
+        const reason = this.lastAuthFailure?.message || (rawReason ? String(rawReason) : "");
         this.onState?.({
-          current: String(change.current),
-          reason: reason ? String(reason) : ""
+          current,
+          reason,
+          code: this.lastAuthFailure?.code || ""
         });
       });
   
@@ -159,7 +184,8 @@ export class RealtimeBridge {
         const state = String(change.current);
         if (state === "connected") finish(true);
         else if (state === "failed" || state === "closed") {
-          const reason = change.reason?.message || change.reason?.code || state;
+          const reason = this.lastAuthFailure?.message ||
+            change.reason?.message || change.reason?.code || state;
           finish(false, new Error("ABLY_" + state.toUpperCase() + ": " + reason));
         }
       };
@@ -173,7 +199,8 @@ export class RealtimeBridge {
       connection.on(onConnectionChange);
       if (String(connection.state) === "connected") finish(true);
       else if (String(connection.state) === "failed" || String(connection.state) === "closed") {
-        finish(false, new Error("ABLY_" + String(connection.state).toUpperCase()));
+        const reason = this.lastAuthFailure?.message || String(connection.state);
+        finish(false, new Error("ABLY_" + String(connection.state).toUpperCase() + ": " + reason));
       }
     });
   }

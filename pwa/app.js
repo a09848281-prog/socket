@@ -34,6 +34,37 @@ const pairingState = query("#pairingState");
 const qrVideo = query("#qrVideo");
 const qrCanvas = query("#qrCanvas");
 
+function formatBridgeState(value) {
+  const current = String(value?.current || "unknown");
+  const code = String(value?.code || "");
+  if (current === "auth_callback_failed" || code.startsWith("GAS_")) {
+    const messages = {
+      GAS_authentication_failed: "保存済みの端末認証情報が一致しません。Androidと再ペアリングしてください。",
+      GAS_device_not_found: "登録端末が見つかりません。Androidと再ペアリングしてください。",
+      GAS_device_revoked: "この端末は解除済みです。Androidと再ペアリングしてください。",
+      GAS_server_misconfigured: "GASのScript PropertiesにABLY_API_KEYまたはSPREADSHEET_IDが設定されていません。",
+      GAS_token_unavailable: "Ablyトークンを発行できません。Ably APIキーと権限、Apps Scriptの実行ログを確認してください。",
+      GAS_ably_http_401: "AblyがAPIキーを拒否しました。GASのABLY_API_KEY（キー名とシークレット）を確認してください。",
+      GAS_ably_http_403: "Ablyが権限不足で拒否しました。APIキーのcapability設定を確認してください。",
+      GAS_ably_http_400: "Ablyがトークン要求を拒否しました。capabilityとAPIキー設定を確認してください。",
+      GAS_ably_http_429: "Ablyの要求上限に達しました。少し待ってから再接続してください。",
+      GAS_ably_transport_error: "GASからAblyへ接続できません。Apps ScriptのUrlFetch権限と実行ログを確認してください。",
+      GAS_ably_invalid_response: "Ablyから不正なトークン応答が返りました。Ablyの状態とAPIキーを確認してください。",
+      GAS_NETWORK_ERROR: "iPadからGASへ接続できません。インターネット接続とGAS /exec URLを確認してください。",
+      GAS_TIMEOUT_20S: "GASが20秒以内に応答しません。Apps Scriptの実行ログを確認してください。",
+      GAS_RESPONSE_NOT_JSON: "GASがJSONを返していません。Webアプリのデプロイ先と/exec URLを確認してください。",
+      GAS_TOKEN_RESPONSE_INVALID: "GASから有効なAblyトークンが返っていません。GASのデプロイ内容を確認してください。"
+    };
+    const message = messages[code] ||
+      (code.startsWith("GAS_ably_http_")
+        ? "Ablyのトークン発行がHTTPエラーで拒否されました。HTTP状態コードを使ってAPIキーとcapabilityを確認してください。"
+        : "GASのトークン認証に失敗しました。診断コードを確認してください。");
+    return "認証エラー: " + message + "（診断コード: " + (code || value?.reason || "UNKNOWN") + "）";
+  }
+  const reason = value?.reason ? " — " + value.reason : "";
+  return "Ably: " + current + reason;
+}
+
 async function gasRequest(payload) {
   const endpoint = window.APP_CONFIG?.gasApiUrl;
   if (!endpoint || endpoint.includes("REPLACE_ME")) {
@@ -325,8 +356,7 @@ async function connect(namespace, deviceId) {
     onState: (value) => {
       if (generation === sessionGeneration && key === sessionKey) {
         if (value && typeof value === "object") {
-          const reason = value.reason ? " — " + value.reason : "";
-          state.textContent = "Ably: " + value.current + reason;
+          state.textContent = formatBridgeState(value);
           if (String(value.current).toLowerCase() === "connected") {
             render(sessionKey, generation).catch((error) => {
               state.textContent = "通知一覧の更新に失敗しました: " + error.message;
@@ -355,9 +385,10 @@ async function connect(namespace, deviceId) {
       await render(sessionKey, generation);
       return true;
     } catch (error) {
+      const message = nextBridge.lastAuthFailure?.message || error.message;
       nextBridge.close();
       if (bridge === nextBridge) bridge = null;
-      throw error;
+      throw new Error(message);
     }
   })();
   bridgeConnectPromise = attempt;

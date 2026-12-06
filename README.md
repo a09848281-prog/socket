@@ -1,6 +1,6 @@
 # Android Notification Bridge
 
-Android に届いた通知を、ペアリングした PWA へリアルタイム転送する個人利用向けプロジェクトです。現在のコードバージョンは v1.7.1（Android versionCode 8）です。PWA からは、元の Android 通知に返信用 RemoteInput アクションが存在する場合に限り、Android のネイティブ返信処理を呼び出します。
+Android に届いた通知を、ペアリングした PWA へリアルタイム転送する個人利用向けプロジェクトです。現在のコードバージョンは v1.7.2（Android versionCode 9）です。PWA からは、元の Android 通知に返信用 RemoteInput アクションが存在する場合に限り、Android のネイティブ返信処理を呼び出します。
 
 ## 現在の実装
 
@@ -62,3 +62,10 @@ Android 13 / iPad 9の実機、ユーザーのGAS / Sheets / Ably環境での配
 - GAS API、スプレッドシート構成、Ably APIキー自体の変更はありません。GASの再デプロイは不要です。
 
 iPad 9での通知許可・Push配送は、公開後に実機で最終確認が必要です。
+
+
+## v1.7.2 認証エラー診断
+Ablyの「Client configured authentication provider request failed」だけでは原因が分からない問題に対し、PWAにGAS/Ablyの安全な診断コードを表示します。GASも更新されているため、v1.7.2へ更新後は gas/Code.gs をApps Scriptに反映して新バージョンとして再デプロイしてください。詳細は docs/RELEASE_NOTES_v1.7.2.md と docs/SETUP_GAS_ABLY.md を参照してください。
+
+## 商用化の準備状況
+現時点ではdebug署名APKで、実機E2E・負荷試験・第三者セキュリティ試験・法務確認・運用監視・SLAは未完了です。商用公開前の作業と判定は docs/COMMERCIAL_READINESS.md を参照してください。
