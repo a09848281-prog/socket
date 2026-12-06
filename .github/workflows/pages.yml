@@ -56,7 +56,7 @@ jobs:
           const fs = require("node:fs");
           const config = {
             gasApiUrl: process.env.GAS_API_URL,
-            appVersion: "1.7.1"
+            appVersion: "1.7.2"
           };
           const content = "window.APP_CONFIG = Object.freeze(" + JSON.stringify(config) + ");" + String.fromCharCode(10);
           fs.writeFileSync("pwa/config.js", content, { encoding: "utf8" });
