@@ -1,7 +1,7 @@
-# Ably・全体コード追加精査レポート
+# Ably・全体コード追加精査レポート（v1.7.0対応状況）
 
 対象リポジトリ：`a09848281-prog/socket`  
-対象ブランチ：`fix/v1.6.0-realtime-push`  
+対象ブランチ：`fix/v1.6.0-realtime-push`（v1.7.0候補）  
 レビュー基準コミット：`9fc115bdfc2a1f064974b8a949a664965b837dad`  
 作成日：2026-12-05
 
@@ -76,3 +76,36 @@
 ## リリース判定
 
 PR #4のCIは通過していますが、これはコンパイル・静的検査・Nodeテストの成功です。Ably実配送、Android 13のForeground Service継続、iPad 9のWeb Push、GAS実環境の負荷・再ペアリングは未検証です。A-01、A-03、A-04、A-05、A-08、A-15を解消・確認するまでは、Pushの安定動作を保証できる状態とは判定しません。
+
+ 
+## v1.7.0での対応状況
+
+| ID | 対応 | 残る確認 |
+|---:|---|---|
+| A-01 | Ably Publish Callbackで成功時のみPush済み・ACK待ちを保存。失敗時はOutboxへ戻す | Android実機とAbly Pushログで配送確認 |
+| A-02 | reply.resultもCallbackでPublishし、失敗時に最大5回再送 | プロセス停止をまたぐ永続再送は未実装 |
+| A-03 | Androidの通知・ACK・返信3チャネルのstate/reasonを監視 | 失敗注入による復旧試験 |
+| A-04 | Push tagを安定notificationKeyへ変更 | 同一通知の更新をiPad実機で確認 |
+| A-05 | notification.removedにdismiss control Pushを付け、Service Workerで対応通知を閉じる | iPadOSの通知センターで実機確認 |
+| A-06 | notificationclickは同一originかつService Worker scope内だけfocus | iPadで複数タブ・別アプリを開いた試験 |
+| A-07 | PWA設定画面がブラウザーのPush subscriptionも確認 | Ablyサーバー側channel登録を照合する実機試験 |
+| A-08 | ペアリング作成にグローバル＋Android ID単位のレート制限、Pairing行数上限 | 大量・並列リクエスト試験 |
+| A-09 | pending/statusなどの状態照会に全体レート制限 | GASの同時実行・上限試験 |
+| A-10 | Pairingシートを一括読み書きし、古い履歴を整理 | 大量行数での実行時間測定 |
+| A-11 | PWA GAS fetchに20秒timeout | 実ネットワーク断での画面復帰確認 |
+| A-12 | MainActivity.onDestroyでdiagnosticTaskを解除 | Activity再生成・画面回転 |
+| A-13 | FGS起動失敗時にforegroundEnabledを戻す | OSによる起動拒否・権限拒否試験 |
+| A-14 | 同一PWAのpairing.requestはapproved後も冪等応答 | 応答消失を含むGAS実環境試験 |
+| A-15 | 新pairing.request前に旧Push subscriptionの解除を実行 | 解除不能・オフライン時の再ペアリング試験 |
+
+A-02の返信結果はメモリ内の最大5回再送であり、Androidプロセス終了後の永続保証はありません。A-07もブラウザー側登録の存在確認で、Ablyサーバー側に有効なchannel push registrationがあることを単独では証明しません。
+
+## v1.7.0の通信回帰テスト
+
+- Realtime接続timeout後に再接続してもchannel subscribe/listenerが重複しない
+- Namespace変更時は旧Realtime clientを閉じ、新namespaceで再配線する
+- Web Push更新は同一notificationKeyのtagを使う
+- dismiss制御Pushは既存の同tag通知を閉じ、新規通知を表示しない
+- notificationclickはscope内windowをfocusし、scope外windowを選ばない
+
+実機のAbly publish callback、Push配送、GAS token refresh、iPadOSバックグラウンド状態はCIでは再現できないため、リリース後の受入試験として残す。
