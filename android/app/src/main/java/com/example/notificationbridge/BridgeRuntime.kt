@@ -104,6 +104,9 @@ object BridgeRuntime {
             try {
                 val options = ClientOptions().apply {
                     clientId = deviceId
+                    // GAS uses up to 15s to connect and 20s to read its response.
+                    // Keep the realtime connect budget above that combined limit.
+                    realtimeRequestTimeout = 45_000L
                     authCallback = Auth.TokenCallback { _ ->
                         try {
                             val token = GasApi.post(
