@@ -249,3 +249,12 @@ test("auth callback classifies browser network failures", async () => {
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test("Ably auth callback timeout allows the full GAS request budget plus margin", async () => {
+  setupWindow();
+  const bridge = makeBridge();
+  assert.equal(await bridge.connect("bridge.test", 1), false);
+  assert.equal(FakeRealtime.latestOptions.realtimeRequestTimeout, 25_000);
+  bridge.close();
+});
