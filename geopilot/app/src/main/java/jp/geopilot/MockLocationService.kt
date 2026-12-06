@@ -76,14 +76,19 @@ class MockLocationService : Service() {
                     intent.getDoubleExtra(EXTRA_ALTITUDE, 0.0)
                 )
                 ensureMockProvider()
+                isRunning = true
                 startElapsedMs = SystemClock.elapsedRealtime()
                 finished = false
                 handler.removeCallbacks(tick)
                 tick.run()
                 updateNotification("仮の位置情報を提供中")
             } catch (error: SecurityException) {
+                isRunning = false
+                stopSimulation()
                 updateNotification("権限エラー。開発者向けオプションでGeoPilotを選択してください。")
             } catch (error: Exception) {
+                isRunning = false
+                stopSimulation()
                 updateNotification("開始エラー: " + (error.message ?: error.javaClass.simpleName))
             }
         }
@@ -127,13 +132,22 @@ class MockLocationService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && !locationManager.isLocationEnabled) {
             throw IllegalStateException("端末の位置情報をONにしてください。")
         }
+        // GPSとNETWORKの両方へ仮位置を配信し、位置情報経路の違いによる未反映を減らす。
         try { locationManager.removeTestProvider(LocationManager.GPS_PROVIDER) } catch (_: Exception) { }
+        try { locationManager.removeTestProvider(LocationManager.NETWORK_PROVIDER) } catch (_: Exception) { }
+
         locationManager.addTestProvider(
             LocationManager.GPS_PROVIDER,
             false, true, false, false, true, true, true,
             Criteria.POWER_HIGH, Criteria.ACCURACY_FINE
         )
+        locationManager.addTestProvider(
+            LocationManager.NETWORK_PROVIDER,
+            true, false, true, false, true, true, false,
+            Criteria.POWER_LOW, Criteria.ACCURACY_COARSE
+        )
         locationManager.setTestProviderEnabled(LocationManager.GPS_PROVIDER, true)
+        locationManager.setTestProviderEnabled(LocationManager.NETWORK_PROVIDER, true)
         providerReady = true
     }
 
@@ -152,25 +166,40 @@ class MockLocationService : Service() {
 
     @Suppress("DEPRECATION")
     private fun publishLocation(point: Point, bearingDegrees: Float) {
-        val location = Location(LocationManager.GPS_PROVIDER).apply {
+        val now = System.currentTimeMillis()
+        val elapsedNanos = SystemClock.elapsedRealtimeNanos()
+        val gpsLocation = Location(LocationManager.GPS_PROVIDER).apply {
             latitude = point.lat
             longitude = point.lon
             altitude = altitudeMeters
             accuracy = accuracyMeters
             speed = speedMps.toFloat()
             bearing = if (speedMps > 0.01) bearingDegrees else 0f
-            time = System.currentTimeMillis()
-            elapsedRealtimeNanos = SystemClock.elapsedRealtimeNanos()
+            time = now
+            elapsedRealtimeNanos = elapsedNanos
         }
-        locationManager.setTestProviderLocation(LocationManager.GPS_PROVIDER, location)
+        val networkLocation = Location(LocationManager.NETWORK_PROVIDER).apply {
+            latitude = point.lat
+            longitude = point.lon
+            altitude = altitudeMeters
+            accuracy = max(accuracyMeters, 25f)
+            speed = speedMps.toFloat()
+            time = now
+            elapsedRealtimeNanos = elapsedNanos
+        }
+        locationManager.setTestProviderLocation(LocationManager.GPS_PROVIDER, gpsLocation)
+        locationManager.setTestProviderLocation(LocationManager.NETWORK_PROVIDER, networkLocation)
     }
 
     @Suppress("DEPRECATION")
     private fun stopSimulation() {
         handler.removeCallbacks(tick)
+        isRunning = false
         providerReady = false
         try { locationManager.setTestProviderEnabled(LocationManager.GPS_PROVIDER, false) } catch (_: Exception) { }
+        try { locationManager.setTestProviderEnabled(LocationManager.NETWORK_PROVIDER, false) } catch (_: Exception) { }
         try { locationManager.removeTestProvider(LocationManager.GPS_PROVIDER) } catch (_: Exception) { }
+        try { locationManager.removeTestProvider(LocationManager.NETWORK_PROVIDER) } catch (_: Exception) { }
         points = emptyList()
         segments = emptyList()
         totalLength = 0.0
@@ -249,6 +278,9 @@ class MockLocationService : Service() {
         Point(a.lat + (b.lat - a.lat) * fraction, a.lon + (b.lon - a.lon) * fraction)
 
     companion object {
+        @Volatile var isRunning: Boolean = false
+            private set
+
         const val ACTION_START = "jp.geopilot.action.START"
         const val EXTRA_ROUTE = "route"
         const val EXTRA_SPEED = "speed"
