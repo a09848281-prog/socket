@@ -10,6 +10,7 @@ export class RealtimeBridge {
     this.notifications = null;
     this.commands = null;
     this.acks = null;
+    this.wiredNamespace = null;
   }
 
   async request(payload) {
@@ -51,6 +52,7 @@ export class RealtimeBridge {
 
   async connect(namespace, timeoutMs = 45000) {
     if (!window.Ably?.Realtime) throw new Error("ABLY_SDK_NOT_LOADED");
+    if (this.client && this.wiredNamespace && this.wiredNamespace !== namespace) this.close();
     if (!this.client) {
       const options = {
         authCallback: async (_params, callback) => {
@@ -74,60 +76,64 @@ export class RealtimeBridge {
       this.client = new window.Ably.Realtime(options);
     }
 
-    const connection = this.client.connection;
-    connection.on((change) => {
-      const reason = change.reason?.message || change.reason?.code || "";
-      this.onState?.({
-        current: String(change.current),
-        reason: reason ? String(reason) : ""
-      });
-    });
-
-    this.notifications = this.client.channels.get(namespace + ".notifications");
-    this.commands = this.client.channels.get(namespace + ".commands");
-    this.acks = this.client.channels.get(namespace + ".acks");
-
-    const watchChannel = (label, channel) => {
-      channel.on((change) => {
+    if (this.wiredNamespace !== namespace) {
+      const connection = this.client.connection;
+      connection.on((change) => {
         const reason = change.reason?.message || change.reason?.code || "";
         this.onState?.({
-          current: label + "_" + String(change.current),
+          current: String(change.current),
           reason: reason ? String(reason) : ""
         });
       });
-    };
-    watchChannel("notifications", this.notifications);
-    watchChannel("acks", this.acks);
-
-    // In Ably JS SDK v2, subscribe() returns a Promise for the channel attach.
-    // Observe every promise: an attach/capability failure must never become an
-    // unhandled rejection or be confused with the Realtime connection state.
-    const observeSubscription = (label, channel, listener) => {
-      try {
-        Promise.resolve(channel.subscribe(listener)).then(() => {
-          this.onState?.({ current: label + "_attached", reason: "" });
-        }).catch((error) => {
+  
+      this.notifications = this.client.channels.get(namespace + ".notifications");
+      this.commands = this.client.channels.get(namespace + ".commands");
+      this.acks = this.client.channels.get(namespace + ".acks");
+  
+      const watchChannel = (label, channel) => {
+        channel.on((change) => {
+          const reason = change.reason?.message || change.reason?.code || "";
+          this.onState?.({
+            current: label + "_" + String(change.current),
+            reason: reason ? String(reason) : ""
+          });
+        });
+      };
+      watchChannel("notifications", this.notifications);
+      watchChannel("acks", this.acks);
+  
+      // In Ably JS SDK v2, subscribe() returns a Promise for the channel attach.
+      // Observe every promise: an attach/capability failure must never become an
+      // unhandled rejection or be confused with the Realtime connection state.
+      const observeSubscription = (label, channel, listener) => {
+        try {
+          Promise.resolve(channel.subscribe(listener)).then(() => {
+            this.onState?.({ current: label + "_attached", reason: "" });
+          }).catch((error) => {
+            this.onState?.({
+              current: label + "_attach_failed",
+              reason: error?.message || String(error)
+            });
+          });
+        } catch (error) {
           this.onState?.({
             current: label + "_attach_failed",
             reason: error?.message || String(error)
           });
+        }
+      };
+  
+      observeSubscription("notifications", this.notifications, (message) => {
+        Promise.resolve(this.onEvent?.(message.data)).catch((error) => {
+          this.onState?.({ current: "event_save_error", reason: error.message });
         });
-      } catch (error) {
-        this.onState?.({
-          current: label + "_attach_failed",
-          reason: error?.message || String(error)
-        });
-      }
-    };
-
-    observeSubscription("notifications", this.notifications, (message) => {
-      Promise.resolve(this.onEvent?.(message.data)).catch((error) => {
-        this.onState?.({ current: "event_save_error", reason: error.message });
       });
-    });
-    observeSubscription("acks", this.acks, (message) => {
-      if (message.name === "reply.result") this.onReplyResult?.(message.data);
-    });
+      observeSubscription("acks", this.acks, (message) => {
+        if (message.name === "reply.result") this.onReplyResult?.(message.data);
+      });
+  
+        this.wiredNamespace = namespace;
+    }
 
     // Ably reconnects automatically from disconnected/suspended states.
     // A local timeout must not close the client and destroy that recovery path.
@@ -211,5 +217,6 @@ export class RealtimeBridge {
     this.notifications = null;
     this.commands = null;
     this.acks = null;
+    this.wiredNamespace = null;
   }
 }
