@@ -71,7 +71,7 @@ GAS を後から修正した場合は、保存だけでなく「デプロイを�
 
 ### 4-1. 今回の更新コードを既存GASへ反映する場合
 
-v1.5.1では短い11文字のペアリングID、pairing.requestの再試行、pairing.approveの冪等性などを扱うため、GAS側の処理も変更しています。既に古い版のGASをデプロイ済みの場合、GitHub側だけを更新しても短いIDは拒否されます。
+v1.7.0では短い11文字のペアリングID、pairing.requestの再試行、pairing.approveの冪等性などを扱うため、GAS側の処理も変更しています。既に古い版のGASをデプロイ済みの場合、GitHub側だけを更新しても短いIDは拒否されます。
 
 1. v1.7.0の変更をmainへ反映した後、GitHubの `gas/Code.gs` を開き、全文をコピーします。
 2. 既存のGoogle Apps Scriptプロジェクトを開き、Code.gsを新しい内容に置き換えて保存します。
@@ -94,7 +94,7 @@ Ably API keyやSpreadsheet IDのスクリプトプロパティは変更しませ
 
 1. リポジトリの「Settings」→「Pages」を開きます。
 2. Build and deployment の Source を GitHub Actions に設定します。
-3. v1.5.1の変更をmainに反映した後、pwa/ または Pages workflow が更新されると公開ワークフローが動きます。
+3. v1.7.0の変更をmainに反映した後、pwa/ または Pages workflow が更新されると公開ワークフローが動きます。
 4. 「Actions」→「Deploy PWA to GitHub Pages」の最新実行が成功することを確認します。
 5. ワークフローが作った HTTPS の Pages URL を開きます。
 
@@ -191,7 +191,7 @@ QRコードには一時的なペアリングIDと8桁コードだけを格納し
 
 ## 12. 動作確認
 
-v1.5.1の自動チェックにはNodeのプロトコルテストと複数ファイル整合性チェックが含まれます。これはiPad/Androidの実機テストの代わりにはなりません。監査で確認した30項目と未確認事項はdocs/BUG_AUDIT.mdを参照してください。
+v1.7.0の自動チェックにはNodeのプロトコルテストと複数ファイル整合性チェックが含まれます。これはiPad/Androidの実機テストの代わりにはなりません。監査で確認した30項目と未確認事項はdocs/BUG_AUDIT.mdを参照してください。
 
 最初は個人情報を含まないテスト通知で確認します。
 
