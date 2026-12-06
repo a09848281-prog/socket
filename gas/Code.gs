@@ -332,28 +332,48 @@ function requestAblyToken_(clientId, capability) {
   if (split.length !== 2 || !split[0] || !split[1]) throw new BridgeError_("server_misconfigured");
   const keyName = split[0];
   const keySecret = split[1];
-  const response = UrlFetchApp.fetch(
-    "https://rest.ably.io/keys/" + encodeURIComponent(keyName) + "/requestToken",
-    {
-      method: "post",
-      contentType: "application/json",
-      headers: { Authorization: "Basic " + Utilities.base64Encode(keyName + ":" + keySecret) },
-      payload: JSON.stringify({
-        keyName,
-        clientId,
-        ttl: TOKEN_TTL_MS,
-        capability
-      }),
-      muteHttpExceptions: true
-    }
-  );
+  let response;
+  try {
+    response = UrlFetchApp.fetch(
+      "https://rest.ably.io/keys/" + encodeURIComponent(keyName) + "/requestToken",
+      {
+        method: "post",
+        contentType: "application/json",
+        headers: { Authorization: "Basic " + Utilities.base64Encode(keyName + ":" + keySecret) },
+        payload: JSON.stringify({
+          keyName,
+          clientId,
+          ttl: TOKEN_TTL_MS,
+          capability
+        }),
+        muteHttpExceptions: true
+      }
+    );
+  } catch (error) {
+    // Do not log provider URLs, credentials, response bodies, or tokens.
+    console.error("ably_token_transport_error", String(error && error.name || "Error"));
+    throw new BridgeError_("ably_transport_error");
+  }
+
   const status = response.getResponseCode();
   if (status !== 201 && status !== 200) {
     console.error("ably_token_error", status);
-    throw new BridgeError_("token_unavailable");
+    // Preserve the upstream HTTP status without returning its raw body.
+    throw new BridgeError_("ably_http_" + status);
   }
-  const body = JSON.parse(response.getContentText());
-  if (!body.token || !body.expires) throw new BridgeError_("token_unavailable");
+
+  let body;
+  try {
+    body = JSON.parse(response.getContentText());
+  } catch (_error) {
+    console.error("ably_token_invalid_response");
+    throw new BridgeError_("ably_invalid_response");
+  }
+  if (!body || typeof body.token !== "string" || !body.token ||
+      !Number.isFinite(Number(body.expires)) || Number(body.expires) <= Date.now()) {
+    console.error("ably_token_invalid_response");
+    throw new BridgeError_("ably_invalid_response");
+  }
   return body;
 }
 
