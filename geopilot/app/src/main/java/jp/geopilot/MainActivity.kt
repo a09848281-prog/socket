@@ -116,7 +116,7 @@ class MainActivity : Activity() {
         ): String {
             return try {
                 val route = JSONArray(routeJson)
-                if (route.length() !in 1..2500) return "ルートは1〜2500地点にしてください。"
+                if (route.length() !in 2..2500) return "ルートは2〜2500地点にしてください。"
                 for (i in 0 until route.length()) {
                     val point = route.getJSONObject(i)
                     val lat = point.getDouble("lat")
@@ -155,6 +155,26 @@ class MainActivity : Activity() {
                 "停止要求を送信しました。"
             } catch (error: Exception) {
                 "停止できません: " + (error.message ?: error.javaClass.simpleName)
+            }
+        }
+
+        @JavascriptInterface
+        fun pauseMock(): String {
+            return try {
+                startService(Intent(this@MainActivity, MockLocationService::class.java).setAction(MockLocationService.ACTION_PAUSE))
+                "一時停止しました。"
+            } catch (error: Exception) {
+                "一時停止できません: " + (error.message ?: error.javaClass.simpleName)
+            }
+        }
+
+        @JavascriptInterface
+        fun resumeMock(): String {
+            return try {
+                startService(Intent(this@MainActivity, MockLocationService::class.java).setAction(MockLocationService.ACTION_RESUME))
+                "移動を再開しました。"
+            } catch (error: Exception) {
+                "再開できません: " + (error.message ?: error.javaClass.simpleName)
             }
         }
 

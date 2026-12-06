@@ -1,0 +1,60 @@
+name: Build GeoPilot 1.2.0 APK
+on:
+  push:
+    branches:
+      - geopilot-v1.2.0-route-editor
+    paths:
+      - "geopilot/**"
+      - ".github/workflows/geopilot-v1.2-apk.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4.0.4
+      - name: Install Android SDK packages
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+      - name: Run 20-point regression audit
+        run: python3 geopilot/tests/test_v12.py
+      - name: Check Kotlin source structure
+        run: |
+          grep -q 'ACTION_PAUSE' geopilot/app/src/main/java/jp/geopilot/MockLocationService.kt
+          grep -q 'ACTION_RESUME' geopilot/app/src/main/java/jp/geopilot/MockLocationService.kt
+          grep -q 'versionName = "1.2.0"' geopilot/app/build.gradle.kts
+      - name: Build debug APK
+        run: gradle -p geopilot --no-daemon clean assembleDebug
+      - name: Verify APK
+        run: |
+          APK="geopilot/app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep "package: name='jp.geopilot' versionCode='3' versionName='1.2.0'"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$APK"
+          mkdir -p dist
+          cp "$APK" dist/GeoPilot-v1.2.0-debug.apk
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: GeoPilot-v1.2.0-debug-apk
+          path: dist/GeoPilot-v1.2.0-debug.apk
+          if-no-files-found: error
+          retention-days: 30
