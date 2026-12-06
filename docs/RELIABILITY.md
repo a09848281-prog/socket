@@ -47,3 +47,18 @@ Passing static tests does not prove physical-device behavior, GAS deployment con
 - Push: verify Ably dashboard Push rule matches bridge.<UUID>.notifications; current naming requires a * match expression, not bridge:*.
 - Privacy: verify OS notification preview visibility when PWA is password-locked; Web Push must be disabled to avoid title/body in OS notifications.
 - Verify notification payload schema in Ably push delivery logs. A push registration alone is not proof of channel subscription or push delivery.
+
+ 
+## v1.7.0 communication regressions
+
+- Ably Android publish success callback: only success marks initial Push publish attempted and schedules ACK timeout.
+- Ably Android publish error callback: event is returned to the durable retry queue.
+- Android notifications / ACK / commands channel state and error reason are visible independently.
+- PWA repeated reconnect does not attach duplicate channel listeners.
+- PWA namespace replacement closes old scoped realtime client.
+- Web Push update uses a stable notificationKey tag; dismissal closes the matching OS notification.
+- notificationclick focuses only a same-origin window inside the PWA service-worker scope.
+- GAS pairing endpoints have global and per-identity rate limits; old pairing history is batched and pruned.
+- PWA GAS requests terminate after 20 seconds with an explicit timeout error.
+
+The tests for PWA connection wiring and Service Worker behavior run in CI. Android callback delivery, GAS concurrency, Ably push registration and physical iPad/Android notifications remain real-environment checks.
