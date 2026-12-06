@@ -5,6 +5,8 @@
 const PAIRING_TTL_MS = 10 * 60 * 1000;
 const TOKEN_TTL_MS = 15 * 60 * 1000;
 const MAX_BODY_BYTES = 16 * 1024;
+const MAX_PAIRING_ROWS = 10000;
+const PAIRING_HISTORY_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
 function doGet() {
   return json_({ ok: true, service: "notification-bridge", version: 2 });
@@ -13,7 +15,7 @@ function doGet() {
 function doPost(e) {
   try {
     const body = String((e && e.postData && e.postData.contents) || "");
-    if (!body || body.length > MAX_BODY_BYTES) throw new BridgeError_("invalid_request");
+    if (!body || Utilities.newBlob(body).getBytes().length > MAX_BODY_BYTES) throw new BridgeError_("invalid_request");
     const request = JSON.parse(body);
     if (!request || typeof request.action !== "string") throw new BridgeError_("invalid_request");
 
@@ -48,6 +50,7 @@ function createPairing_(r) {
   requireStrings_(r, ["pairingId", "androidDeviceId", "codeHash", "approvalSecretHash", "androidCredentialHash"]);
   assertPairingId_(r.pairingId);
   assertId_(r.androidDeviceId);
+  rateLimit_("global:paircreate", 20, 60);
   rateLimit_("paircreate:" + r.androidDeviceId, 5, 60);
   assertHash_(r.codeHash);
   assertHash_(r.approvalSecretHash);
@@ -56,6 +59,7 @@ function createPairing_(r) {
   const sheet = pairingSheet_();
   const now = Date.now();
   expirePairings_(sheet, now);
+  if (sheet.getLastRow() >= MAX_PAIRING_ROWS + 1) throw new BridgeError_("pairing_storage_limit");
   if (findRow_(sheet, "pairingId", r.pairingId)) throw new BridgeError_("pairing_exists");
 
   // One Android identity can have only one live pairing request. This prevents
@@ -95,6 +99,7 @@ function requestPairing_(r) {
   requireStrings_(r, ["pairingId", "code", "pwaDeviceId", "pwaCredentialHash"]);
   assertPairingId_(r.pairingId);
   assertId_(r.pwaDeviceId);
+  rateLimit_("global:pairrequest", 60, 60);
   rateLimit_("pairrequest:" + r.pairingId, 8, 60);
   assertHash_(r.pwaCredentialHash);
 
@@ -109,10 +114,12 @@ function requestPairing_(r) {
 
   // Idempotent retry: after a timeout, the PWA may repeat the same request.
   // Accept it only when both the PWA device ID and its credential hash match.
-  if (pairing.status === "pending_approval") {
+  if (pairing.status === "pending_approval" || pairing.status === "approved") {
     const samePwa = String(pairing.pwaDeviceId) === r.pwaDeviceId &&
       constantTimeEqual_(String(pairing.pwaCredentialHash), r.pwaCredentialHash);
     if (!samePwa) throw new BridgeError_("pairing_unavailable");
+    // The original response may have been lost after Android approved the pairing.
+    // Preserve the original pending response shape; pairing.status will return approved.
     return json_({ ok: true, status: "pending_approval", retry: true });
   }
   if (pairing.status !== "created") throw new BridgeError_("pairing_unavailable");
@@ -125,6 +132,7 @@ function requestPairing_(r) {
 
 function pendingPairing_(r) {
   requireStrings_(r, ["androidDeviceId", "androidCredential"]);
+  rateLimit_("global:pairpending", 180, 60);
   assertId_(r.androidDeviceId);
   const sheet = pairingSheet_();
   const expectedHash = sha256_(r.androidCredential);
@@ -156,7 +164,17 @@ function pendingPairing_(r) {
     }
   }
 
-  // An expired retry must not hide a previously approved device connection.
+  // The Devices sheet is authoritative for an already-approved Android pairing.
+  // This also keeps recovery working after old pairing-history rows are pruned.
+  try {
+    const device = device_(r.androidDeviceId);
+    if (device.role === "android" && device.status === "active" &&
+        constantTimeEqual_(expectedHash, String(device.credentialHash))) {
+      return json_({ ok: true, status: "approved", namespace: device.namespace });
+    }
+  } catch (_ignored) {
+    // No registered device; continue with expired/not-found response.
+  }
   if (approvedFallback) {
     const device = device_(approvedFallback.androidDeviceId);
     if (device.status === "active") {
@@ -169,6 +187,7 @@ function pendingPairing_(r) {
 
 function approvePairing_(r) {
   requireStrings_(r, ["pairingId", "approvalSecret"]);
+  rateLimit_("global:pairapprove", 30, 60);
   assertPairingId_(r.pairingId);
   const sheet = pairingSheet_();
   const row = findRow_(sheet, "pairingId", r.pairingId);
@@ -205,6 +224,7 @@ function approvePairing_(r) {
 
 function pairingStatus_(r) {
   requireStrings_(r, ["pairingId", "pwaCredential"]);
+  rateLimit_("global:pairstatus", 180, 60);
   assertPairingId_(r.pairingId);
   const sheet = pairingSheet_();
   const row = findRow_(sheet, "pairingId", r.pairingId);
@@ -230,7 +250,10 @@ function issueToken_(r) {
   }
   // CacheService has no atomic increment; use the script lock only for the
   // counter update, then release it before the outbound Ably HTTP request.
-  withLock_(() => rateLimit_("token:" + r.deviceId, 20, 60));
+  withLock_(() => {
+    rateLimit_("global:token", 100, 60);
+    rateLimit_("token:" + r.deviceId, 20, 60);
+  });
   const capability = capabilityFor_(device.role, device.namespace);
   const token = requestAblyToken_(device.deviceId, capability);
 
@@ -247,6 +270,7 @@ function issueToken_(r) {
 
 function revokeDevice_(r) {
   requireStrings_(r, ["deviceId", "credential"]);
+  rateLimit_("global:revoke", 20, 60);
   assertId_(r.deviceId);
   const device = device_(r.deviceId);
   if (!constantTimeEqual_(sha256_(r.credential), String(device.credentialHash))) {
@@ -405,15 +429,56 @@ function headerIndex_(sheet, header) {
 }
 
 function expirePairings_(sheet, now) {
-  const statusColumn = headerIndex_(sheet, "status");
-  const expiryColumn = headerIndex_(sheet, "expiresAt");
-  for (let row = 2; row <= sheet.getLastRow(); row++) {
-    const status = sheet.getRange(row, statusColumn).getValue();
-    const expiresAt = Number(sheet.getRange(row, expiryColumn).getValue());
-    if (status !== "approved" && status !== "expired" && expiresAt < now) {
-      sheet.getRange(row, statusColumn).setValue("expired");
-    }
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2) return;
+
+  const lastColumn = sheet.getLastColumn();
+  const headers = sheet.getRange(1, 1, 1, lastColumn).getValues()[0];
+  const statusIndex = headers.indexOf("status");
+  const expiresIndex = headers.indexOf("expiresAt");
+  const createdIndex = headers.indexOf("createdAt");
+  const usedIndex = headers.indexOf("usedAt");
+  if ([statusIndex, expiresIndex, createdIndex, usedIndex].some((index) => index < 0)) {
+    throw new BridgeError_("schema_error");
   }
+
+  // Read the sheet once instead of issuing two getRange calls per row.
+  const rows = sheet.getRange(2, 1, lastRow - 1, lastColumn).getValues();
+  const statusValues = [];
+  const staleRows = [];
+  const cutoff = now - PAIRING_HISTORY_RETENTION_MS;
+
+  rows.forEach((values, index) => {
+    let status = String(values[statusIndex] || "");
+    const expiresAt = Number(values[expiresIndex]) || 0;
+    if (status !== "approved" && status !== "expired" && expiresAt < now) {
+      status = "expired";
+    }
+    statusValues.push([status]);
+
+    const referenceTime = status === "approved"
+      ? (Number(values[usedIndex]) || Number(values[createdIndex]) || 0)
+      : (Number(values[createdIndex]) || 0);
+    if ((status === "expired" || status === "approved") && referenceTime < cutoff) {
+      staleRows.push(index + 2);
+    }
+  });
+
+  sheet.getRange(2, statusIndex + 1, statusValues.length, 1).setValues(statusValues);
+
+  // Delete old history in contiguous blocks, starting from the bottom so row
+  // offsets remain valid. The Devices sheet preserves active pairing records.
+  const groups = [];
+  staleRows.sort((a, b) => b - a).forEach((row) => {
+    const last = groups[groups.length - 1];
+    if (last && row === last.start - 1) {
+      last.start = row;
+      last.count += 1;
+    } else {
+      groups.push({ start: row, count: 1 });
+    }
+  });
+  groups.forEach((group) => sheet.deleteRows(group.start, group.count));
 }
 
 function rateLimit_(key, limit, seconds) {
