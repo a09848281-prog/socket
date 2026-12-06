@@ -160,3 +160,9 @@
 | 再ペアリング後に旧Pushが残る | 新しいpairing.request前に旧channelのPush解除を試みる | Ably Dashboardの登録状態確認は実機必須 |
 
 100項目のうち#56–100は依然として現地環境・物理端末で必要な試験です。CI合格だけで通信成功・バックグラウンド配送を保証しません。
+
+ 
+### 追加発見 A-16: Safariのsilent push制約
+- Safari/WebKitではsilent Web Pushはサポートされず、pushイベントではユーザー可視通知の表示が求められる。
+- v1.7.0では削除イベントPushを完全な無表示処理にせず、元の通知本文を一般的な「Android側で通知が削除されました」に同じtagで置き換える。
+- iPad実機のPush購読維持・OS通知置換は未確認。
