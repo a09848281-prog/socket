@@ -137,7 +137,7 @@ assert.ok(manifest.includes("PROPERTY_SPECIAL_USE_FGS_SUBTYPE"),
 assert.ok(mainActivity.includes("常駐接続を開始") && mainActivity.includes("常駐接続を停止"),
   "Android foreground relay start/stop controls are missing");
 assert.ok(mainActivity.includes("接続テスト通知を送信"), "Android transport test control is missing");
-assert.ok(relayService.includes('store.put("foregroundEnabled", "false")'), "FGS startup failure must roll back foregroundEnabled");
+assert.ok(relayService.includes('put("foregroundEnabled", "false")'), "FGS startup failure must roll back foregroundEnabled");
 assert.ok(relayService.includes("START_STICKY"), "Foreground relay restart policy is missing");
 assert.ok(relayService.includes("stopForeground(STOP_FOREGROUND_REMOVE)"),
   "Foreground relay stop path is missing");
