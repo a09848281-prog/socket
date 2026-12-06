@@ -38,17 +38,32 @@ async function gasRequest(payload) {
   if (!endpoint || endpoint.includes("REPLACE_ME")) {
     throw new Error("GAS_API_URLが設定されていません。GitHub ActionsのVariablesを確認してください");
   }
-  const response = await fetch(endpoint, {
-    method: "POST",
-    redirect: "follow",
-    credentials: "omit",
-    headers: { "Content-Type": "text/plain;charset=utf-8" },
-    body: JSON.stringify(payload)
-  });
-  if (!response.ok) throw new Error("GAS HTTP " + response.status);
-  const result = await response.json();
-  if (!result.ok) throw new Error(result.code || "gas_request_failed");
-  return result;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 20000);
+  try {
+    const response = await fetch(endpoint, {
+      method: "POST",
+      redirect: "follow",
+      credentials: "omit",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify(payload),
+      signal: controller.signal
+    });
+    if (!response.ok) throw new Error("GAS_HTTP_" + response.status);
+    let result;
+    try {
+      result = await response.json();
+    } catch {
+      throw new Error("GAS_RESPONSE_NOT_JSON");
+    }
+    if (!result.ok) throw new Error(result.code || "gas_request_failed");
+    return result;
+  } catch (error) {
+    if (error?.name === "AbortError") throw new Error("GAS_TIMEOUT_20S");
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 function newSalt() {
@@ -390,16 +405,28 @@ async function updatePushSettingsUI() {
   const standalone = window.matchMedia?.("(display-mode: standalone)").matches ||
     navigator.standalone === true;
 
+  let browserSubscription = null;
+  try {
+    const registration = await navigator.serviceWorker.getRegistration();
+    browserSubscription = await registration?.pushManager?.getSubscription() || null;
+  } catch {
+    browserSubscription = null;
+  }
+  const hasBrowserSubscription = Boolean(browserSubscription);
+  const pushReady = enabled && permission === "granted" && hasBrowserSubscription;
+
   if (!supported) {
     status.textContent = "このブラウザーではWeb Pushを利用できません。";
   } else if (isAppleMobile && !standalone) {
     status.textContent = "iPadではホーム画面に追加したWebアプリから開いてください。Safariのタブでは許可できません。";
   } else if (permission === "denied") {
     status.textContent = "通知がブラウザー設定で拒否されています。iPadの設定アプリでこのWebアプリの通知を許可してください。";
-  } else if (enabled && permission === "granted") {
-    status.textContent = "Web Push 有効。PWAを閉じている間も通知を受け取れます。";
+  } else if (pushReady) {
+    status.textContent = "Web Push 有効。ブラウザー登録を確認しました。";
+  } else if (enabled && permission === "granted" && !hasBrowserSubscription) {
+    status.textContent = "Web Pushの保存状態とブラウザー登録が一致しません。もう一度有効化してください。";
   } else if (permission === "granted") {
-    status.textContent = "通知は許可済みですが、AblyのPush購読が未登録です。もう一度有効化してください。";
+    status.textContent = "通知は許可済みですが、AblyのPush購読状態を再登録してください。";
   } else {
     status.textContent = "未許可。ボタンを押すと通知許可を求めます。";
   }
@@ -407,10 +434,9 @@ async function updatePushSettingsUI() {
   const enable = query("#enablePushButton");
   const disable = query("#disablePushButton");
   if (enable) enable.disabled = !supported || (isAppleMobile && !standalone) ||
-    permission === "denied" || (enabled && permission === "granted");
-  if (disable) disable.disabled = !enabled;
+    permission === "denied" || pushReady;
+  if (disable) disable.disabled = !enabled && !hasBrowserSubscription;
 }
-
 async function enableWebPush() {
   const namespace = activeNamespace;
   if (!namespace) throw new Error("先にAndroidとペアリングしてください");
