@@ -1,8 +1,9 @@
-const CACHE = "notification-bridge-shell-v9";
+const CACHE = "notification-bridge-shell-v10";
 const SHELL = [
   "./",
   "./index.html",
   "./app.js",
+  "./push-permission.mjs",
   "./crypto.js",
   "./store.js",
   "./realtime.js",
