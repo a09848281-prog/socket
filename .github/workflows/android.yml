@@ -47,11 +47,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           APK_PATH="android/app/build/outputs/apk/debug/app-debug.apk"
-          if gh release view v1.7.2 >/dev/null 2>&1; then
-            gh release upload v1.7.2 "$APK_PATH" --clobber
+          if gh release view v1.7.3 >/dev/null 2>&1; then
+            gh release upload v1.7.3 "$APK_PATH" --clobber
           else
-            gh release create v1.7.2 "$APK_PATH" \
-              --title "Notification Bridge v1.7.2" \
+            gh release create v1.7.3 "$APK_PATH" \
+              --title "Notification Bridge v1.7.3" \
               --target "$GITHUB_SHA" \
-              --notes-file docs/RELEASE_NOTES_v1.7.2.md
+              --notes-file docs/RELEASE_NOTES_v1.7.3.md
           fi
