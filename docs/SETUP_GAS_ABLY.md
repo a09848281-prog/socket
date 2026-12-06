@@ -19,7 +19,7 @@
 2. アプリを新規作成します。
 3. アプリの API Keys から API key を作成します。
 4. API key は GAS からトークンを発行する用途だけに使います。
-5. GAS がペアごとの限定トークンを作れるよう、サーバー側 API key には対象チャネルの publish / subscribe 権限が必要です。チャンネル名は bridge.<ランダム文字列>.* の形なので、Ably の capability 設定でそのチャネル群を許可してください。
+5. GASがペア単位の権限制限付きtokenを作るため、API key側の最大capabilityに `*` リソースの `publish`、`subscribe`、`push-subscribe` を許可してください。これはGAS内にだけ保管するサーバーキーの上限権限です。実際にAndroid/PWAへ発行する短期tokenは、GASが `bridge.<UUID>.notifications`、`.commands`、`.acks` の各チャネルに必要な権限だけを付けます。Ablyのwildcardはコロン区切りのsegmentで評価されるため、ドット区切りのnamespaceには `bridge:*` では一致しません。
 6. API key 全体（Dashboard が表示する完全な値）を控え、安全な場所に保管します。
 
 **禁止：** API key を PWA 設定ファイル、Android の BuildConfig、local.properties、GitHub の通常ファイル、QR コードへ書かないでください。端末には GAS が発行する有効期限 15 分の Ably token だけが渡ります。
@@ -150,7 +150,7 @@ iPadOS 16.4 以降の Web Push はホーム画面に追加した Web アプリ�
 4. ZIP を展開して app-debug.apk を Android スマートフォンへ移します。
 5. Android の設定で、必要に応じてこの APK のインストールを許可してインストールします。
 
-Android workflow は安定版の Android SDK API 36 を使い、APK Artifactは90日保持します。v1.7.0はversionCode 6 / versionName 1.6.0です。Android workflow も Repository Variable GAS_API_URL を読み込みます。未登録の場合はコンパイル確認用 APK を警告付きで作成しますが、接続先が空なのでペアリングはできません。実際に使う APK を作る前に必ず変数を登録し、Actions を再実行してください。
+Android workflow は安定版の Android SDK API 36 を使い、APK Artifactは90日保持します。v1.7.0はversionCode 7 / versionName 1.7.0です。Android workflow も Repository Variable GAS_API_URL を読み込みます。未登録の場合はコンパイル確認用 APK を警告付きで作成しますが、接続先が空なのでペアリングはできません。実際に使う APK を作る前に必ず変数を登録し、Actions を再実行してください。
 
 ### Android Studio でローカルビルドする方法
 
