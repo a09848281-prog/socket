@@ -190,7 +190,7 @@ class MockLocationService : Service() {
             latitude = point.lat
             longitude = point.lon
             altitude = altitudeMeters
-            accuracy = max(accuracyMeters, 25f)
+            accuracy = accuracyMeters
             speed = speedMps.toFloat()
             time = now
             elapsedRealtimeNanos = elapsedNanos
