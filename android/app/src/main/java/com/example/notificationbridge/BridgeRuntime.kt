@@ -121,9 +121,9 @@ object BridgeRuntime {
                     lastConnectionError = change.reason?.message
                     if (state.equals("connected", ignoreCase = true)) {
                         worker.execute {
-                            reconnectAttempts = 0
-                            reconnectTask?.cancel(false)
-                            reconnectTask = null
+                            // A connected transport is not enough to reset backoff:
+                            // wait until both required subscription channels are attached.
+                            resetReconnectBackoffIfReady()
                             flushOutbox()
                         }
                     } else if (state.equals("failed", ignoreCase = true)) {
@@ -175,6 +175,22 @@ object BridgeRuntime {
         }
     }
 
+    private fun resetReconnectBackoffIfReady() {
+        fun isAttached(label: String): Boolean =
+            channelDiagnostics[label]
+                ?.substringBefore(" ")
+                ?.equals("attached", ignoreCase = true) == true
+
+        val noFailedChannels = channelDiagnostics.values.none { value ->
+            value.substringBefore(" ").equals("failed", ignoreCase = true)
+        }
+        if (isAttached("ACK") && isAttached("返信") && noFailedChannels) {
+            reconnectAttempts = 0
+            reconnectTask?.cancel(false)
+            reconnectTask = null
+        }
+    }
+
     private fun observeChannel(label: String, channel: io.ably.lib.realtime.Channel) {
         channelDiagnostics[label] = channel.state.toString()
         channel.on { change ->
@@ -183,6 +199,7 @@ object BridgeRuntime {
                 ?: change.reason?.toString()
                 ?: ""
             channelDiagnostics[label] = if (reason.isBlank()) state else "$state ($reason)"
+            resetReconnectBackoffIfReady()
             if (state.equals("failed", ignoreCase = true)) {
                 lastConnectionError = "$label channel: $reason".trim()
                 // A FAILED channel is terminal even when the Realtime connection
