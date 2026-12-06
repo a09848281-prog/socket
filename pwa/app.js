@@ -137,6 +137,9 @@ async function render(sessionKey = key, generation = sessionGeneration) {
           return;
         }
         const commandId = randomId();
+        // Register before publishing: Android can process and return reply.result
+        // immediately after Ably accepts the command.
+        pendingReplyIds.add(commandId);
         send.disabled = true;
         try {
           await targetBridge.reply({
@@ -145,10 +148,10 @@ async function render(sessionKey = key, generation = sessionGeneration) {
             replyText: text,
             expiresAt: Date.now() + 10 * 60 * 1000
           });
-          pendingReplyIds.add(commandId);
           replyInput.value = "";
           pairingState.textContent = "返信要求を送信しました。Android側の結果を待っています";
         } catch (error) {
+          pendingReplyIds.delete(commandId);
           pairingState.textContent = "返信送信失敗: " + error.message;
         } finally {
           send.disabled = false;
@@ -628,10 +631,12 @@ async function openApplication() {
 
     if (generation !== sessionGeneration || key !== activeKey) return;
     if ("serviceWorker" in navigator) {
-      navigator.serviceWorker.register("./sw.js").catch((error) => {
+      try {
+        await navigator.serviceWorker.register("./sw.js");
+      } catch (error) {
         const pushStatus = query("#pushStatus");
         if (pushStatus) pushStatus.textContent = "Service Worker登録失敗: " + error.message;
-      });
+      }
     }
     await updatePushSettingsUI();
   } catch (error) {
