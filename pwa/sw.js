@@ -66,6 +66,22 @@ self.addEventListener("push", (event) => {
   } catch {
     payload = { notification: { title: "Notification Bridge", body: event.data.text() } };
   }
+
+  const data = payload?.data && typeof payload.data === "object" ? payload.data : {};
+  const notificationKey = typeof data.notificationKey === "string" ? data.notificationKey.slice(0, 128) : "";
+  const tag = notificationKey || (data.eventId ? String(data.eventId) : "");
+
+  // A removal is delivered as a silent control push. Close the matching
+  // notification instead of creating a new visible notification.
+  if (data.action === "dismiss") {
+    event.waitUntil((async () => {
+      if (!tag) return;
+      const existing = await self.registration.getNotifications({ tag });
+      existing.forEach((notification) => notification.close());
+    })());
+    return;
+  }
+
   const source = payload?.notification || {};
   const title = typeof source.title === "string" && source.title
     ? source.title
@@ -74,10 +90,11 @@ self.addEventListener("push", (event) => {
     body: typeof source.body === "string" ? source.body : "",
     icon: typeof source.icon === "string" ? source.icon : undefined,
     badge: typeof source.badge === "string" ? source.badge : undefined,
-    tag: typeof source.tag === "string"
-      ? source.tag
-      : (payload?.data?.eventId ? String(payload.data.eventId) : undefined),
-    data: payload?.data && typeof payload.data === "object" ? payload.data : {}
+    // Use the Android notification's stable key so updates replace the prior
+    // OS notification; eventId remains available for delivery deduplication.
+    tag: tag || (typeof source.tag === "string" ? source.tag : undefined),
+    renotify: false,
+    data
   };
   event.waitUntil(self.registration.showNotification(title, options));
 });
@@ -85,10 +102,18 @@ self.addEventListener("push", (event) => {
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   event.waitUntil((async () => {
+    const scope = new URL(self.registration.scope);
     const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
     for (const client of windows) {
-      if ("focus" in client) return client.focus();
+      try {
+        const clientUrl = new URL(client.url);
+        const inScope = clientUrl.origin === scope.origin &&
+          clientUrl.pathname.startsWith(scope.pathname);
+        if (inScope && "focus" in client) return client.focus();
+      } catch {
+        // Ignore malformed or unrelated client URLs.
+      }
     }
-    return self.clients.openWindow(self.registration.scope);
+    return self.clients.openWindow(scope.href);
   })());
 });
