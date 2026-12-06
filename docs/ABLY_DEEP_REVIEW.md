@@ -19,7 +19,7 @@
 | A-02 | 中 | `BridgeRuntime.kt / publishReplyResult()` | `reply.result` のPublish完了・失敗を確認せず、例外も握りつぶす。結果メッセージが送れなければPWAの返信表示が「結果待ち」のまま残る。RemoteInputの再実行を防ぐ仕組みと、結果通知の再送は分離すべき。 |
 | A-03 | 高 | `BridgeRuntime.kt` | AndroidのACK/commands購読は登録しているが、チャネルの状態変更・`errorReason`を監視していない。Ably connectionがconnectedでもACKや返信チャネルだけattach失敗する状況を十分に診断できず、返信・ACKが止まる可能性がある。 |
 | A-04 | 中 | `BridgeRuntime.kt / push payload`、`sw.js` | Pushの `tag` に一意な `eventId` を使っている。Android側は同じ通知の更新ごとに新しいeventIdを発行するため、同一通知の更新がiPad通知センターで別々の通知として積み上がる可能性がある。通知単位の安定した識別子を使うべき。 |
-| A-05 | 中 | `NotificationRelayService.kt`、`sw.js` | Androidの `notification.removed` は通常メッセージとして送られるだけでPush payloadを付けず、Service Workerにも通知を閉じる処理がない。Androidで消した通知がiPadのOS通知センターには残る。 |
+| A-05 | 中 | `NotificationRelayService.kt`、`sw.js` | Androidの `notification.removed` は通常メッセージとして送られるだけでPush payloadを付けていなかった。Safariはsilent pushをサポートしないため、Pushで無言に閉じる実装も不可。v1.7.0では同じtagの通知を一般的な削除済み表示へ置き換える。 |
 | A-06 | 中 | `sw.js / notificationclick` | `clients.matchAll()` の戻り値から最初のwindowを無条件にfocusしている。同じorigin配下に別のGitHub Pagesアプリが開いていると、Notification Bridgeではないページをfocusする可能性がある。registration.scope配下のURLに限定する必要がある。 |
 | A-07 | 中 | `pwa/app.js / updatePushSettingsUI()` | Web Push有効状態をIndexedDBの `pushEnabled` とブラウザー権限だけで判定している。ブラウザー側のPush登録やAbly channel subscriptionが消えていても「有効」と表示する可能性がある。実登録との照合が必要。 |
 | A-08 | 高 | `gas/Code.gs / pairing.create`、`upsertDevice_()` | 公開GASのpairing.createは、レート制限キーがリクエスト側指定のandroidDeviceId。攻撃者はIDを変えて制限を回避でき、無関係なPairing行を増やせる。全体・送信元単位の制限や古い未承認行の整理がないため、Sheets容量・GAS実行枠を消費されるリスクがある。 |
@@ -86,7 +86,7 @@ PR #4のCIは通過していますが、これはコンパイル・静的検査�
 | A-02 | reply.resultもCallbackでPublishし、失敗時に最大5回再送 | プロセス停止をまたぐ永続再送は未実装 |
 | A-03 | Androidの通知・ACK・返信3チャネルのstate/reasonを監視 | 失敗注入による復旧試験 |
 | A-04 | Push tagを安定notificationKeyへ変更 | 同一通知の更新をiPad実機で確認 |
-| A-05 | notification.removedにdismiss control Pushを付け、Service Workerで対応通知を閉じる | iPadOSの通知センターで実機確認 |
+| A-05 | notification.removedにdismiss control Pushを付け、Service Workerで同じtagの通知を削除済み表示へ置き換える（Safariはsilent push非対応） | iPadOSの通知センターで実機確認 |
 | A-06 | notificationclickは同一originかつService Worker scope内だけfocus | iPadで複数タブ・別アプリを開いた試験 |
 | A-07 | PWA設定画面がブラウザーのPush subscriptionも確認 | Ablyサーバー側channel登録を照合する実機試験 |
 | A-08 | ペアリング作成にグローバル＋Android ID単位のレート制限、Pairing行数上限 | 大量・並列リクエスト試験 |
@@ -109,3 +109,10 @@ A-02の返信結果はメモリ内の最大5回再送であり、Androidプロ�
 - notificationclickはscope内windowをfocusし、scope外windowを選ばない
 
 実機のAbly publish callback、Push配送、GAS token refresh、iPadOSバックグラウンド状態はCIでは再現できないため、リリース後の受入試験として残す。
+
+ 
+### A-16: Safariのsilent push制約（追加で発見）
+- WebKitはWeb Push subscriptionを `userVisibleOnly: true` として扱い、受信したpushごとにService Workerがユーザー可視通知を表示することを要求する。Safariはsilent pushをサポートしない。
+- そのため、削除イベントを `getNotifications().close()` だけで処理する方式はPush購読の維持に適さない。
+- v1.7.0では同じtagで元通知を一般的な「Android側で通知が削除されました」へ置き換え、ユーザー可視条件を満たしつつ、元の通知本文を残さない。
+- 自動テストはgeneric notice表示を確認する。iPad実機で通知挙動を確認する必要がある。
