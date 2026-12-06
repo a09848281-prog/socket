@@ -112,6 +112,7 @@ class MockLocationService : Service() {
                 stopSimulation()
                 updateNotification("開始エラー: " + (error.message ?: error.javaClass.simpleName))
             }
+            }
         }
         return START_STICKY
     }
