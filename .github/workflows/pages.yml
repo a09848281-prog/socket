@@ -1,7 +1,7 @@
 name: Deploy PWA to GitHub Pages
 on:
   pull_request:
-    paths: [pwa/**, gas/**, scripts/**, tests/**, .github/workflows/pages.yml]
+    paths: [pwa/**, gas/**, scripts/**, tests/**, docs/**, .github/workflows/pages.yml]
   push:
     branches: [main]
     paths: [pwa/**, gas/**, .github/workflows/pages.yml]
