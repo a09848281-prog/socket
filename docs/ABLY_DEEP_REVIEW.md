@@ -46,7 +46,7 @@
 
 1. A-01：Android Publishの完了通知を受けてからPush送信済み状態を保存する。
 2. A-03：AndroidのACK/commands channel状態とerrorReasonを監視し、channel単位の失敗を診断する。
-3. A-04 / A-05：同一通知の更新でOS通知を増やさず、削除イベントで既存OS通知を閉じる。
+3. A-04 / A-05：同一通知の更新はOS通知を置換し、削除イベントは元本文を一般的な削除済み表示へ置換する。
 4. A-08 / A-09 / A-10：公開GASのペアリングAPIに全体レート制限を設け、Sheets行を整理する。
 5. A-15：再ペアリング時の旧端末revokeとPush subscription解除を設計する。
 
@@ -59,7 +59,7 @@
 - reply.resultのPublish失敗・再送
 - Android ACK / commands channel attach failure
 - 同じnotificationKeyの更新でPush tagが同じになること
-- notification.removed後にService Workerが対応するOS通知を閉じること
+- notification.removed後にService Workerが元の通知本文を同じtagの一般的な削除済み表示へ置換すること
 - Push registration消失後に画面が有効表示しないこと
 - scope外のwindowをnotificationclickがfocusしないこと
 - GASの全体レート制限とPairing行数上限
@@ -105,7 +105,7 @@ A-02の返信結果はメモリ内の最大5回再送であり、Androidプロ�
 - Realtime接続timeout後に再接続してもchannel subscribe/listenerが重複しない
 - Namespace変更時は旧Realtime clientを閉じ、新namespaceで再配線する
 - Web Push更新は同一notificationKeyのtagを使う
-- dismiss制御Pushは既存の同tag通知を閉じ、新規通知を表示しない
+- dismiss制御Pushは同tag通知を一般的な削除済み表示へ置換し、Safariのvisible push条件を満たす
 - notificationclickはscope内windowをfocusし、scope外windowを選ばない
 
 実機のAbly publish callback、Push配送、GAS token refresh、iPadOSバックグラウンド状態はCIでは再現できないため、リリース後の受入試験として残す。
