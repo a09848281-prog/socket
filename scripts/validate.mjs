@@ -15,7 +15,7 @@ const gas = read("gas/Code.gs");
 const gradle = read("android/app/build.gradle.kts");
 const pagesWorkflow = read(".github/workflows/pages.yml");
 const androidWorkflow = read(".github/workflows/android.yml");
-const releaseNotes = read("docs/RELEASE_NOTES_v1.7.0.md");
+const releaseNotes = read("docs/RELEASE_NOTES_v1.7.1.md");
 
 const htmlIds = [...html.matchAll(/\bid="([^"]+)"/g)].map((match) => match[1]);
 assert.equal(new Set(htmlIds).size, htmlIds.length, "HTML contains duplicate IDs");
@@ -77,30 +77,36 @@ assert.ok(protocol.includes("shouldApplyNotificationRemoved"), "Removal revision
 const versionName = gradle.match(/versionName = "([^"]+)"/)?.[1];
 const appVersion = pagesWorkflow.match(/appVersion: "([^"]+)"/)?.[1];
 assert.equal(versionName, appVersion, "Android and PWA runtime versions must match");
-assert.equal(versionName, "1.7.0", "This branch must be the v1.7.0 release");
-assert.ok(gradle.includes("versionCode = 7"), "Android versionCode must be 7");
-assert.ok(sw.includes("notification-bridge-shell-v9"), "Service Worker shell cache must be invalidated for v1.7.0");
+assert.equal(versionName, "1.7.1", "This branch must be the v1.7.1 release");
+assert.ok(gradle.includes("versionCode = 8"), "Android versionCode must be 8");
+assert.ok(sw.includes("notification-bridge-shell-v10"), "Service Worker shell cache must be invalidated for v1.7.1");
 
 assert.ok(exists("tests/protocol.test.mjs"), "Protocol unit tests are missing");
 assert.ok(exists("tests/realtime.test.mjs"), "Ably realtime regression tests are missing");
 assert.ok(exists("tests/sw.test.mjs"), "Service Worker notification regression tests are missing");
-assert.ok(releaseNotes.includes("Notification Bridge v1.7.0"), "v1.7.0 release notes are missing");
-assert.ok(androidWorkflow.includes("gh release create v1.7.0"), "main push must publish the v1.7.0 GitHub Release");
+assert.ok(exists("tests/push-permission.test.mjs"), "Web Push permission gesture regression tests are missing");
+assert.ok(releaseNotes.includes("Notification Bridge v1.7.1"), "v1.7.1 release notes are missing");
+assert.ok(androidWorkflow.includes("gh release create v1.7.1"), "main push must publish the v1.7.1 GitHub Release");
 assert.ok(androidWorkflow.includes('--target "$GITHUB_SHA"'), "GitHub Release tag must point at the exact main commit");
 assert.ok(androidWorkflow.includes("contents: write"), "Android release workflow requires contents write permission");
 assert.ok(app.includes("connected !== true"), "PWA must not report a local connection-wait timeout as connected");
 assert.ok(app.includes("render(sessionKey, generation).catch"), "PWA must refresh notification UI after an Ably reconnect");
 
-// v1.7.0: Web Push path and communication reliability invariants.
+// v1.7.1: Web Push path and communication reliability invariants.
 assert.ok(html.includes("push.umd.min-2.js"), "Ably Push v2 plugin is not loaded");
 assert.ok(html.includes('id="enablePushButton"') && html.includes('id="disablePushButton"'),
   "PWA Web Push enable/disable controls are missing");
 assert.ok(app.includes("Notification.permission"), "PWA notification permission state is not inspected");
+assert.ok(app.includes("activatePushFromGesture({"), "PWA must request notification permission directly from the click handler");
+assert.ok(!app.includes("async function enableWebPush()"), "Web Push click path must not start with an asynchronous function");
+assert.ok(app.includes("if (failureMessage) query(\"#pushStatus\").textContent = failureMessage;"), "Push registration errors must survive status refresh");
+assert.ok(exists("pwa/push-permission.mjs"), "Synchronous Web Push permission helper is missing");
 assert.ok(app.includes("activeNamespace"), "Push activation must use an in-memory namespace");
 assert.ok(realtime.includes("options.plugins = { Push: window.AblyPushPlugin }"),
   "Ably Push plugin is not installed on the Realtime client");
 assert.ok(realtime.includes("pushServiceWorkerUrl"), "Ably service worker URL is missing");
-assert.ok(realtime.includes("this.client.push.activate()"), "Ably browser push activation is missing");
+assert.ok(realtime.includes("await this.client.push.activate()"), "Ably browser push activation is missing");
+assert.ok(realtime.includes("assertPushReady()"), "Push activation must verify readiness before opening the permission prompt");
 assert.ok(realtime.includes("wiredNamespace"), "Reconnect must not duplicate Ably channel wiring");
 assert.ok(realtime.includes("channel.subscribe(listener)"),
   "PWA must observe the Promise returned by Ably channel.subscribe");

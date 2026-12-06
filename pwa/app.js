@@ -4,6 +4,7 @@ import {
   getTombstone, putTombstone, pruneEvents, replaceProtectedData, clearAll
 } from "./store.js";
 import { RealtimeBridge } from "./realtime.js";
+import { activatePushFromGesture } from "./push-permission.mjs";
 import {
   parsePairingPayload,
   shouldApplyNotificationCreated,
@@ -440,7 +441,7 @@ async function updatePushSettingsUI() {
     permission === "denied" || pushReady;
   if (disable) disable.disabled = !enabled && !hasBrowserSubscription;
 }
-async function enableWebPush() {
+function enableWebPush() {
   const namespace = activeNamespace;
   if (!namespace) throw new Error("先にAndroidとペアリングしてください");
   if (!("Notification" in window) || !("serviceWorker" in navigator) || !("PushManager" in window)) {
@@ -456,12 +457,17 @@ async function enableWebPush() {
   if (!window.AblyPushPlugin) throw new Error("Ably Push SDKを読み込めません。ページを再読み込みしてください");
   const target = bridge;
   if (!target) throw new Error("Ably接続がありません。先に再接続ボタンを押してください");
-  // Do not await IndexedDB, GAS, or reconnect before activation: iPadOS
-  // requires Notification permission to be requested directly from this tap.
-  const activation = target.activatePush();
-  await activation;
-  await put("meta", "pushEnabled", true);
-  await updatePushSettingsUI();
+
+  // This synchronous preflight avoids opening the permission prompt unless Ably
+  // and the paired notifications channel are ready. No await may precede the
+  // permission request below: iPadOS ties it to this button tap.
+  target.assertPushReady();
+  return activatePushFromGesture({
+    notificationApi: Notification,
+    activate: () => target.activatePush()
+  }).then(async () => {
+    await put("meta", "pushEnabled", true);
+  });
 }
 
 async function disableWebPush() {
@@ -1051,13 +1057,23 @@ query("#reconnectButton")?.addEventListener("click", reconnectBridge);
 query("#enablePushButton")?.addEventListener("click", async () => {
   const button = query("#enablePushButton");
   button.disabled = true;
+  let failureMessage = "";
   try {
-    query("#pushStatus").textContent = "Web Pushを登録しています";
+    query("#pushStatus").textContent = "通知の許可を確認しています";
     await enableWebPush();
   } catch (error) {
-    query("#pushStatus").textContent = "Web Push登録失敗: " + error.message;
+    failureMessage = "Web Push登録失敗: " + (error?.message || String(error));
   } finally {
-    await updatePushSettingsUI();
+    try {
+      await updatePushSettingsUI();
+    } catch (error) {
+      if (!failureMessage) {
+        failureMessage = "通知状態の更新に失敗しました: " + (error?.message || String(error));
+      }
+    }
+    // Keep the actual failure visible; status refresh must not replace it
+    // with the generic "未許可" / "再登録してください" message.
+    if (failureMessage) query("#pushStatus").textContent = failureMessage;
   }
 });
 query("#disablePushButton")?.addEventListener("click", async () => {
