@@ -219,6 +219,8 @@ class MainActivity : Activity() {
         val listener = object : LocationListener {
             override fun onLocationChanged(location: Location) {
                 if (location.isFromMockProvider) return
+                val ageMs = System.currentTimeMillis() - location.time
+                if (ageMs !in 0..120000L) return
                 val previous = bestRealFix
                 val isBetter = previous == null ||
                     (location.provider == LocationManager.GPS_PROVIDER && previous.provider != LocationManager.GPS_PROVIDER) ||
