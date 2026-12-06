@@ -1,0 +1,59 @@
+name: Build GeoPilot 1.1.0 APK
+
+on:
+  push:
+    branches:
+      - geopilot-v1.1.0
+    paths:
+      - "geopilot/**"
+      - ".github/workflows/geopilot-v1.1-apk.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4.0.4
+
+      - name: Accept licenses and install SDK packages
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+
+      - name: Build debug APK
+        run: gradle -p geopilot --no-daemon clean assembleDebug
+
+      - name: Verify APK
+        run: |
+          APK="geopilot/app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep "package: name='jp.geopilot' versionCode='2' versionName='1.1.0'"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$APK"
+          mkdir -p dist
+          cp "$APK" dist/GeoPilot-v1.1.0-debug.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: GeoPilot-v1.1.0-debug-apk
+          path: dist/GeoPilot-v1.1.0-debug.apk
+          if-no-files-found: error
+          retention-days: 30
