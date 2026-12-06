@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 import unittest
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 HTML = (ROOT / "app/src/main/assets/index.html").read_text(encoding="utf-8")
 SERVICE = (ROOT / "app/src/main/java/jp/geopilot/MockLocationService.kt").read_text(encoding="utf-8")
 ACTIVITY = (ROOT / "app/src/main/java/jp/geopilot/MainActivity.kt").read_text(encoding="utf-8")
