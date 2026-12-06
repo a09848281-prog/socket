@@ -187,8 +187,17 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun clearRealLocationRequest() {
+        realFixTimeout?.let { mainHandler.removeCallbacks(it) }
+        realFixTimeout = null
+        realFixListener?.let { listener ->
+            try { (getSystemService(LOCATION_SERVICE) as LocationManager).removeUpdates(listener) } catch (_: Exception) {}
+        }
+        realFixListener = null
+    }
+
     private fun beginRealLocationRequest() {
-        finishRealLocationRequest(null, "位置情報を取得できませんでした。")
+        clearRealLocationRequest()
         if (MockLocationService.isRunning) {
             finishRealLocationRequest(null, "仮位置情報を停止してから実位置を取得してください。")
             return
@@ -247,12 +256,7 @@ class MainActivity : Activity() {
     }
 
     private fun finishRealLocationRequest(location: Location?, error: String?) {
-        realFixTimeout?.let { mainHandler.removeCallbacks(it) }
-        realFixTimeout = null
-        realFixListener?.let { listener ->
-            try { (getSystemService(LOCATION_SERVICE) as LocationManager).removeUpdates(listener) } catch (_: Exception) {}
-        }
-        realFixListener = null
+        clearRealLocationRequest()
 
         val payload = if (location != null) {
             JSONObject()
