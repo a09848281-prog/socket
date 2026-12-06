@@ -71,14 +71,16 @@ self.addEventListener("push", (event) => {
   const notificationKey = typeof data.notificationKey === "string" ? data.notificationKey.slice(0, 128) : "";
   const tag = notificationKey || (data.eventId ? String(data.eventId) : "");
 
-  // A removal is delivered as a silent control push. Close the matching
-  // notification instead of creating a new visible notification.
+  // Safari requires every Web Push event to produce a user-visible
+  // notification; silent push is unsupported. Replace the sensitive old
+  // message with a generic status notification using the same stable tag.
   if (data.action === "dismiss") {
-    event.waitUntil((async () => {
-      if (!tag) return;
-      const existing = await self.registration.getNotifications({ tag });
-      existing.forEach((notification) => notification.close());
-    })());
+    event.waitUntil(self.registration.showNotification("Notification Bridge", {
+      body: "Android側で通知が削除されました",
+      tag: tag || "notification-bridge-dismiss",
+      renotify: false,
+      data
+    }));
     return;
   }
 
