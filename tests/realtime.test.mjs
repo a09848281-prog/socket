@@ -7,139 +7,164 @@ class FakeConnection {
     this.state = state;
     this.listeners = new Set();
   }
-
-  on(listener) {
-    this.listeners.add(listener);
-  }
-
-  off(listener) {
-    this.listeners.delete(listener);
-  }
-
-  emit(current) {
+  on(listener) { this.listeners.add(listener); }
+  off(listener) { this.listeners.delete(listener); }
+  emit(current, reason = null) {
     this.state = current;
-    for (const listener of [...this.listeners]) listener({ current, reason: null });
+    for (const listener of [...this.listeners]) listener({ current, reason });
   }
 }
 
+class FakeChannel {
+  constructor(name) { this.name = name; }
+  on() {}
+  async subscribe(listener) {
+    FakeRealtime.subscribeCalls += 1;
+    return FakeRealtime.subscribeBehavior(this.name, listener);
+  }
+  async publish() {}
+  push = {
+    subscribeDevice: async () => {},
+    unsubscribeDevice: async () => {}
+  };
+}
+
 class FakeRealtime {
-  static lastInstance = null;
+  static instances = [];
+  static subscribeCalls = 0;
   static subscribeBehavior = async () => {};
 
   constructor() {
     this.connection = new FakeConnection("connecting");
     this.closed = false;
-    this.push = {
-      activate: async () => {},
-      deactivate: async () => {}
-    };
+    this.push = { activate: async () => {}, deactivate: async () => {} };
+    const channels = new Map();
     this.channels = {
-      get: () => ({
-        on: () => {},
-        subscribe: async (...args) => FakeRealtime.subscribeBehavior(...args),
-        publish: async () => {},
-        push: {
-          subscribeDevice: async () => {},
-          unsubscribeDevice: async () => {}
-        }
-      })
+      get: (name) => {
+        if (!channels.has(name)) channels.set(name, new FakeChannel(name));
+        return channels.get(name);
+      }
     };
-    FakeRealtime.lastInstance = this;
+    FakeRealtime.instances.push(this);
   }
 
-  close() {
-    this.closed = true;
-  }
+  close() { this.closed = true; }
 }
 
 function setupWindow() {
-  globalThis.window = { Ably: { Realtime: FakeRealtime } };
+  FakeRealtime.instances = [];
+  FakeRealtime.subscribeCalls = 0;
+  FakeRealtime.subscribeBehavior = async () => {};
+  globalThis.window = {
+    Ably: { Realtime: FakeRealtime },
+    location: { href: "https://example.test/socket/" }
+  };
 }
 
-test("Ably connect resolves immediately when already connected", async () => {
-  setupWindow();
-  FakeRealtime.prototype.__unused = undefined;
-  const bridge = new RealtimeBridge({
+function makeBridge(onState = () => {}) {
+  return new RealtimeBridge({
     endpoint: "https://example.invalid/exec",
     deviceId: "test-device",
-    credential: "test-credential"
+    credential: "test-credential",
+    onState
   });
-  const original = FakeRealtime;
-  class ConnectedRealtime extends original {
-    constructor() {
-      super();
+}
+
+test("connect resolves immediately when already connected", async () => {
+  setupWindow();
+  class ConnectedRealtime extends FakeRealtime {
+    constructor(options) {
+      super(options);
       this.connection.state = "connected";
     }
   }
   window.Ably.Realtime = ConnectedRealtime;
+  const bridge = makeBridge();
+
   assert.equal(await bridge.connect("bridge.test", 10), true);
-  assert.equal(ConnectedRealtime.lastInstance.closed, false);
+  assert.equal(ConnectedRealtime.instances[0].closed, false);
+  assert.equal(FakeRealtime.subscribeCalls, 2);
   bridge.close();
 });
 
-test("local connect wait timeout does not close the Ably client", async () => {
+test("local wait timeout keeps the Ably client alive for SDK reconnection", async () => {
   setupWindow();
-  const bridge = new RealtimeBridge({
-    endpoint: "https://example.invalid/exec",
-    deviceId: "test-device",
-    credential: "test-credential"
-  });
   const states = [];
-  bridge.onState = (state) => states.push(state);
+  const bridge = makeBridge((state) => states.push(state));
 
-  const connected = await bridge.connect("bridge.test", 10);
-
-  assert.equal(connected, false);
-  const client = FakeRealtime.lastInstance;
+  assert.equal(await bridge.connect("bridge.test", 10), false);
+  const client = FakeRealtime.instances[0];
   assert.equal(client.closed, false);
   assert.ok(states.some((state) => state.current === "connecting_timeout"));
 
-  // The listener must remain active so SDK recovery can report success later.
   client.connection.emit("connected");
   assert.equal(client.closed, false);
   assert.ok(states.some((state) => state.current === "connected"));
   bridge.close();
 });
 
-test("Ably automatic reconnect can complete after an initially disconnected state", async () => {
+test("retrying connect after timeout does not add duplicate listeners or subscriptions", async () => {
   setupWindow();
-  const bridge = new RealtimeBridge({
-    endpoint: "https://example.invalid/exec",
-    deviceId: "test-device",
-    credential: "test-credential"
-  });
-  const attempt = bridge.connect("bridge.test", 100);
-  setTimeout(() => FakeRealtime.lastInstance.connection.emit("connected"), 5);
+  const bridge = makeBridge();
 
-  assert.equal(await attempt, true);
-  assert.equal(FakeRealtime.lastInstance.closed, false);
+  assert.equal(await bridge.connect("bridge.test", 5), false);
+  const client = FakeRealtime.instances[0];
+  assert.equal(FakeRealtime.subscribeCalls, 2);
+  assert.equal(client.connection.listeners.size, 1);
+
+  assert.equal(await bridge.connect("bridge.test", 5), false);
+  assert.equal(FakeRealtime.instances.length, 1);
+  assert.equal(FakeRealtime.subscribeCalls, 2);
+  assert.equal(client.connection.listeners.size, 1);
+
+  client.connection.emit("connected");
+  assert.equal(client.closed, false);
   bridge.close();
 });
 
-
-test("channel attach errors are reported and do not close the Realtime client", async () => {
+test("automatic reconnect can complete after an initially disconnected state", async () => {
   setupWindow();
-  FakeRealtime.subscribeBehavior = async () => {
-    throw new Error("capability_denied");
+  const bridge = makeBridge();
+  const attempt = bridge.connect("bridge.test", 100);
+  setTimeout(() => FakeRealtime.instances[0].connection.emit("connected"), 5);
+
+  assert.equal(await attempt, true);
+  assert.equal(FakeRealtime.instances[0].closed, false);
+  bridge.close();
+});
+
+test("channel attach errors are surfaced without closing Realtime", async () => {
+  setupWindow();
+  FakeRealtime.subscribeBehavior = async (name) => {
+    if (name.endsWith(".notifications")) throw new Error("capability_denied");
   };
-  const bridge = new RealtimeBridge({
-    endpoint: "https://example.invalid/exec",
-    deviceId: "test-device",
-    credential: "test-credential"
-  });
   const states = [];
-  bridge.onState = (state) => states.push(state);
+  const bridge = makeBridge((state) => states.push(state));
 
   const attempt = bridge.connect("bridge.test", 100);
-  setTimeout(() => FakeRealtime.lastInstance.connection.emit("connected"), 5);
+  setTimeout(() => FakeRealtime.instances[0].connection.emit("connected"), 5);
   assert.equal(await attempt, true);
-
   await new Promise((resolve) => setTimeout(resolve, 0));
+
   assert.ok(states.some((state) =>
     state.current === "notifications_attach_failed" &&
     state.reason.includes("capability_denied")
   ));
-  assert.equal(FakeRealtime.lastInstance.closed, false);
+  assert.equal(FakeRealtime.instances[0].closed, false);
   bridge.close();
-  FakeRealtime.subscribeBehavior = async () => {};
+});
+
+test("changing namespace closes the old scoped client and wires only the new channels", async () => {
+  setupWindow();
+  const bridge = makeBridge();
+
+  assert.equal(await bridge.connect("bridge.old", 5), false);
+  const oldClient = FakeRealtime.instances[0];
+  assert.equal(FakeRealtime.subscribeCalls, 2);
+
+  assert.equal(await bridge.connect("bridge.new", 5), false);
+  assert.equal(oldClient.closed, true);
+  assert.equal(FakeRealtime.instances.length, 2);
+  assert.equal(FakeRealtime.subscribeCalls, 4);
+  bridge.close();
 });
