@@ -120,6 +120,10 @@ assert.ok(sw.includes('registration.getNotifications({ tag })'), "Removed Androi
 assert.ok(sw.includes('clientUrl.pathname.startsWith(scope.pathname)'), "Notification click must stay inside app scope");
 assert.ok(app.includes('navigator.serviceWorker.getRegistration()'), "PWA must verify local Push registration");
 assert.ok(app.includes("GAS_TIMEOUT_20S"), "GAS requests must have a bounded timeout");
+assert.ok(app.indexOf("pendingReplyIds.add(commandId)") < app.indexOf("await targetBridge.reply({"),
+  "PWA must register a pending reply before publishing the command");
+assert.ok(app.includes("await navigator.serviceWorker.register(\"./sw.js\")"),
+  "Service Worker registration must finish before Push status is checked");
 assert.ok(app.indexOf("oldPushEnabled") < app.indexOf('action: "pairing.request"'), "Old Push subscription must be removed before requesting re-pairing");
 
 // Android foreground relay and observable transport test.
@@ -141,6 +145,8 @@ assert.ok(relayService.includes('put("foregroundEnabled", "false")'), "FGS start
 assert.ok(relayService.includes("START_STICKY"), "Foreground relay restart policy is missing");
 assert.ok(relayService.includes("stopForeground(STOP_FOREGROUND_REMOVE)"),
   "Foreground relay stop path is missing");
+assert.ok(notificationService.includes("if (instance === this) instance = null"),
+  "Disconnected NotificationListener instance must not be reused");
 assert.ok(notificationService.includes("requestRebind("),
   "Notification listener rebind request is missing");
 assert.ok(bridgeRuntime.includes("MessageExtras(JsonObject().apply"), "Ably push payload extras are not attached");
