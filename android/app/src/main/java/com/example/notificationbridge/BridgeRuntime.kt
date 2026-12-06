@@ -199,13 +199,13 @@ object BridgeRuntime {
                 ?: change.reason?.toString()
                 ?: ""
             channelDiagnostics[label] = if (reason.isBlank()) state else "$state ($reason)"
-            resetReconnectBackoffIfReady()
-            if (state.equals("failed", ignoreCase = true)) {
-                lastConnectionError = "$label channel: $reason".trim()
-                // A FAILED channel is terminal even when the Realtime connection
-                // remains connected. Recreate the client so all scoped channels
-                // are reattached with a fresh lifecycle and token state.
-                worker.execute {
+            worker.execute {
+                resetReconnectBackoffIfReady()
+                if (state.equals("failed", ignoreCase = true)) {
+                    lastConnectionError = "$label channel: $reason".trim()
+                    // A FAILED channel is terminal even when the Realtime connection
+                    // remains connected. Recreate the client so all scoped channels
+                    // are reattached with a fresh lifecycle and token state.
                     activeService?.let { scheduleClientRestart(it) }
                 }
             }
