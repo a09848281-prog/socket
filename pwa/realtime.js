@@ -57,6 +57,9 @@ export class RealtimeBridge {
     if (this.client && this.wiredNamespace && this.wiredNamespace !== namespace) this.close();
     if (!this.client) {
       const options = {
+        // Ably JS SDK bounds authCallback with realtimeRequestTimeout (10s by
+        // default). GAS requests allow 20s, so give the callback 5s of margin.
+        realtimeRequestTimeout: 25_000,
         authCallback: (_params, callback) => {
           // Ably's callback API is deliberately kept callback-based. Keep the
           // originating GAS error before passing it to Ably, which otherwise

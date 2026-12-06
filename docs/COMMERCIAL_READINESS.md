@@ -1,6 +1,11 @@
 # 商用化 readiness 評価
 
 更新日: 2026-12-06
+
+## v1.7.3の追加対応
+- PWAのAbly auth callback timeoutを25秒に設定（GAS HTTPリクエスト20秒＋余裕）
+- AndroidのAblyリアルタイム接続タイムアウトを45秒に設定（GAS connect 15秒＋read 20秒＋余裕）
+- これは認証待ち時間の不整合対策であり、実際のユーザー環境で同じ障害が解消したかは実機再試験が必要
 対象: Notification Bridge
 
 ## 現在の判定

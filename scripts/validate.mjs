@@ -12,10 +12,11 @@ const store = read("pwa/store.js");
 const protocol = read("pwa/protocol.mjs");
 const sw = read("pwa/sw.js");
 const gas = read("gas/Code.gs");
+const bridgeRuntime = read("android/app/src/main/java/com/example/notificationbridge/BridgeRuntime.kt");
 const gradle = read("android/app/build.gradle.kts");
 const pagesWorkflow = read(".github/workflows/pages.yml");
 const androidWorkflow = read(".github/workflows/android.yml");
-const releaseNotes = read("docs/RELEASE_NOTES_v1.7.2.md");
+const releaseNotes = read("docs/RELEASE_NOTES_v1.7.3.md");
 
 const htmlIds = [...html.matchAll(/\bid="([^"]+)"/g)].map((match) => match[1]);
 assert.equal(new Set(htmlIds).size, htmlIds.length, "HTML contains duplicate IDs");
@@ -81,16 +82,16 @@ assert.ok(protocol.includes("shouldApplyNotificationRemoved"), "Removal revision
 const versionName = gradle.match(/versionName = "([^"]+)"/)?.[1];
 const appVersion = pagesWorkflow.match(/appVersion: "([^"]+)"/)?.[1];
 assert.equal(versionName, appVersion, "Android and PWA runtime versions must match");
-assert.equal(versionName, "1.7.2", "This branch must be the v1.7.2 release");
-assert.ok(gradle.includes("versionCode = 9"), "Android versionCode must be 9");
-assert.ok(sw.includes("notification-bridge-shell-v11"), "Service Worker shell cache must be invalidated for v1.7.2");
+assert.equal(versionName, "1.7.3", "This branch must be the v1.7.3 release");
+assert.ok(gradle.includes("versionCode = 10"), "Android versionCode must be 10");
+assert.ok(sw.includes("notification-bridge-shell-v12"), "Service Worker shell cache must be invalidated for v1.7.3");
 
 assert.ok(exists("tests/protocol.test.mjs"), "Protocol unit tests are missing");
 assert.ok(exists("tests/realtime.test.mjs"), "Ably realtime regression tests are missing");
 assert.ok(exists("tests/sw.test.mjs"), "Service Worker notification regression tests are missing");
 assert.ok(exists("tests/push-permission.test.mjs"), "Web Push permission gesture regression tests are missing");
-assert.ok(releaseNotes.includes("Notification Bridge v1.7.2"), "v1.7.2 release notes are missing");
-assert.ok(androidWorkflow.includes("gh release create v1.7.2"), "main push must publish the v1.7.2 GitHub Release");
+assert.ok(releaseNotes.includes("Notification Bridge v1.7.3"), "v1.7.3 release notes are missing");
+assert.ok(androidWorkflow.includes("gh release create v1.7.3"), "main push must publish the v1.7.3 GitHub Release");
 assert.ok(androidWorkflow.includes('--target "$GITHUB_SHA"'), "GitHub Release tag must point at the exact main commit");
 assert.ok(androidWorkflow.includes("contents: write"), "Android release workflow requires contents write permission");
 assert.ok(app.includes("connected !== true"), "PWA must not report a local connection-wait timeout as connected");
@@ -109,6 +110,8 @@ assert.ok(app.includes("activeNamespace"), "Push activation must use an in-memor
 assert.ok(realtime.includes("auth_callback_failed"), "PWA must preserve the originating auth callback failure");
 assert.ok(realtime.includes("GAS_NETWORK_ERROR"), "PWA must classify browser-to-GAS network failures");
 assert.ok(realtime.includes("GAS_TOKEN_RESPONSE_INVALID"), "PWA must validate token response shape before passing it to Ably");
+assert.ok(realtime.includes("realtimeRequestTimeout: 25_000"), "Ably auth callback timeout must exceed the 20-second GAS request timeout");
+assert.ok(bridgeRuntime.includes("realtimeRequestTimeout = 45_000L"), "Android Ably connection budget must exceed the GAS connect/read timeout budget");
 assert.ok(gas.includes('throw new BridgeError_("ably_http_" + status)'), "GAS must preserve safe Ably token HTTP diagnostics");
 assert.ok(gas.includes('throw new BridgeError_("ably_transport_error")'), "GAS must classify Ably token transport failures");
 assert.ok(realtime.includes("options.plugins = { Push: window.AblyPushPlugin }"),
@@ -153,7 +156,6 @@ const manifest = read("android/app/src/main/AndroidManifest.xml");
 const mainActivity = read("android/app/src/main/java/com/example/notificationbridge/MainActivity.kt");
 const relayService = read("android/app/src/main/java/com/example/notificationbridge/RelayForegroundService.kt");
 const notificationService = read("android/app/src/main/java/com/example/notificationbridge/NotificationRelayService.kt");
-const bridgeRuntime = read("android/app/src/main/java/com/example/notificationbridge/BridgeRuntime.kt");
 assert.ok(manifest.includes('android:foregroundServiceType="specialUse"'),
   "Android foreground service type is not declared");
 assert.ok(manifest.includes("FOREGROUND_SERVICE_SPECIAL_USE"),
