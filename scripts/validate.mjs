@@ -63,6 +63,9 @@ for (const [action, handler] of Object.entries(actions)) {
 assert.ok(gas.includes("{8,128}"), "GAS pairing ID validator does not accept short and legacy IDs");
 assert.ok(gas.includes("retry: true"), "GAS pairing request retry is not idempotent");
 assert.ok(gas.includes("p.status === \"approved\""), "GAS approval retry path is missing");
+assert.ok(gas.includes("global:paircreate") && gas.includes("global:token"), "GAS global rate limits are missing");
+assert.ok(gas.includes("MAX_PAIRING_ROWS") && gas.includes("PAIRING_HISTORY_RETENTION_MS"), "GAS pairing storage bounds are missing");
+assert.ok(gas.includes("const rows = sheet.getRange(2, 1, lastRow - 1"), "GAS pending polling must use a batched sheet read");
 assert.ok(store.includes("const VERSION = 4"), "IndexedDB schema version was not advanced");
 assert.ok(store.includes("function pruneEvents") || store.includes("export async function pruneEvents"),
   "Notification history pruning is missing");
@@ -72,13 +75,17 @@ assert.ok(protocol.includes("shouldApplyNotificationRemoved"), "Removal revision
 const versionName = gradle.match(/versionName = "([^"]+)"/)?.[1];
 const appVersion = pagesWorkflow.match(/appVersion: "([^"]+)"/)?.[1];
 assert.equal(versionName, appVersion, "Android and PWA runtime versions must match");
+assert.equal(versionName, "1.7.0", "This branch must be the v1.7.0 release");
+assert.ok(gradle.includes("versionCode = 7"), "Android versionCode must be 7");
+assert.ok(sw.includes("notification-bridge-shell-v9"), "Service Worker shell cache must be invalidated for v1.7.0");
 
 assert.ok(exists("tests/protocol.test.mjs"), "Protocol unit tests are missing");
 assert.ok(exists("tests/realtime.test.mjs"), "Ably realtime regression tests are missing");
+assert.ok(exists("tests/sw.test.mjs"), "Service Worker notification regression tests are missing");
 assert.ok(app.includes("connected !== true"), "PWA must not report a local connection-wait timeout as connected");
 assert.ok(app.includes("render(sessionKey, generation).catch"), "PWA must refresh notification UI after an Ably reconnect");
 
-// v1.6.0: Web Push path must include each required layer.
+// v1.7.0: Web Push path and communication reliability invariants.
 assert.ok(html.includes("push.umd.min-2.js"), "Ably Push v2 plugin is not loaded");
 assert.ok(html.includes('id="enablePushButton"') && html.includes('id="disablePushButton"'),
   "PWA Web Push enable/disable controls are missing");
@@ -88,6 +95,7 @@ assert.ok(realtime.includes("options.plugins = { Push: window.AblyPushPlugin }")
   "Ably Push plugin is not installed on the Realtime client");
 assert.ok(realtime.includes("pushServiceWorkerUrl"), "Ably service worker URL is missing");
 assert.ok(realtime.includes("this.client.push.activate()"), "Ably browser push activation is missing");
+assert.ok(realtime.includes("wiredNamespace"), "Reconnect must not duplicate Ably channel wiring");
 assert.ok(realtime.includes("channel.subscribe(listener)"),
   "PWA must observe the Promise returned by Ably channel.subscribe");
 assert.ok(realtime.includes('label + "_attach_failed"'),
@@ -106,7 +114,13 @@ assert.ok(!gas.includes('"*": ["push-subscribe"]'),
 assert.ok(sw.includes('addEventListener("push"'), "Service Worker push handler is missing");
 assert.ok(sw.includes('showNotification('), "Service Worker does not display pushed notifications");
 assert.ok(sw.includes('addEventListener("notificationclick"'), "Push click handler is missing");
-assert.ok(sw.includes('payload.data.eventId'), "Push duplicate-suppression tag is missing");
+assert.ok(sw.includes('data.notificationKey'), "Stable notification key is missing from Push display");
+assert.ok(sw.includes('data.action === "dismiss"'), "Notification dismissal push handling is missing");
+assert.ok(sw.includes('registration.getNotifications({ tag })'), "Removed Android notifications must close matching OS notifications");
+assert.ok(sw.includes('clientUrl.pathname.startsWith(scope.pathname)'), "Notification click must stay inside app scope");
+assert.ok(app.includes('navigator.serviceWorker.getRegistration()'), "PWA must verify local Push registration");
+assert.ok(app.includes("GAS_TIMEOUT_20S"), "GAS requests must have a bounded timeout");
+assert.ok(app.indexOf("oldPushEnabled") < app.indexOf('action: "pairing.request"'), "Old Push subscription must be removed before requesting re-pairing");
 
 // Android foreground relay and observable transport test.
 const manifest = read("android/app/src/main/AndroidManifest.xml");
@@ -123,12 +137,23 @@ assert.ok(manifest.includes("PROPERTY_SPECIAL_USE_FGS_SUBTYPE"),
 assert.ok(mainActivity.includes("常駐接続を開始") && mainActivity.includes("常駐接続を停止"),
   "Android foreground relay start/stop controls are missing");
 assert.ok(mainActivity.includes("接続テスト通知を送信"), "Android transport test control is missing");
+assert.ok(relayService.includes('store.put("foregroundEnabled", "false")'), "FGS startup failure must roll back foregroundEnabled");
 assert.ok(relayService.includes("START_STICKY"), "Foreground relay restart policy is missing");
 assert.ok(relayService.includes("stopForeground(STOP_FOREGROUND_REMOVE)"),
   "Foreground relay stop path is missing");
 assert.ok(notificationService.includes("requestRebind("),
   "Notification listener rebind request is missing");
-assert.ok(bridgeRuntime.includes("MessageExtras(extras)"), "Ably push payload extras are not attached");
+assert.ok(bridgeRuntime.includes("MessageExtras(JsonObject().apply"), "Ably push payload extras are not attached");
+assert.ok(bridgeRuntime.includes("Callback<PublishResult>"), "Android Ably Publish completion callback is missing");
+assert.ok(bridgeRuntime.includes("onSuccess(result: PublishResult?)"), "Android publish success callback is missing");
+assert.ok(bridgeRuntime.includes("onError(reason: ErrorInfo?)"), "Android publish failure callback is missing");
+assert.ok(bridgeRuntime.includes("inFlightPublishes"), "Duplicate in-flight Android publishes are not suppressed");
+assert.ok(bridgeRuntime.includes("observeChannel(\"ACK\""), "Android ACK channel state monitoring is missing");
+assert.ok(bridgeRuntime.includes("store.markPushAttempted(record.eventId)") &&
+  bridgeRuntime.indexOf("onSuccess(result: PublishResult?)") < bridgeRuntime.indexOf("store.markPushAttempted(record.eventId)"),
+  "Push success state must be persisted only after Ably publish success");
+assert.ok(bridgeRuntime.includes('record.type == "notification.removed"'), "Android notification removal Push is missing");
+assert.ok(bridgeRuntime.includes('addProperty("action", if (isDismiss) "dismiss" else "show")'), "Push dismissal action is missing");
 assert.ok(bridgeRuntime.includes("!record.pushAttempted"),
   "Web Push must be retried until the first publish succeeds");
 assert.ok(bridgeRuntime.includes("store.markPushAttempted(record.eventId)"),
@@ -142,6 +167,7 @@ assert.ok(bridgeRuntime.includes("enqueueTestNotification("), "Android end-to-en
 assert.ok(bridgeRuntime.includes("lastConnectionError"), "Android Ably failure reason is not exposed");
 assert.ok(bridgeRuntime.includes("scheduleClientRestart"), "Terminal Ably failures lack bounded client restart");
 assert.ok(bridgeRuntime.includes("reconnectAttempts"), "Ably retry backoff counter is missing");
+assert.ok(mainActivity.includes("diagnosticTask?.let(handler::removeCallbacks)"), "Diagnostic handler must be cleaned up on Activity destroy");
 assert.ok(mainActivity.includes("handler.postDelayed(this, 2000)"),
   "Android Ably diagnostic status is not refreshed while visible");
 assert.ok(bridgeRuntime.includes("connectionState"), "Android Ably state is not exposed");
