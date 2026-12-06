@@ -1,11 +1,11 @@
-# v1.6.0 ビルド・公開・APK取得
+# v1.7.0 ビルド・公開・APK取得
 
 ## バージョン
 
-- Notification Bridge：v1.6.0
-- Android versionCode：6
-- Android versionName：1.6.0
-- PWA appVersion：1.5.1
+- Notification Bridge：v1.7.0
+- Android versionCode：7
+- Android versionName：1.7.0
+- PWA appVersion：1.7.0
 - APK Artifact：notification-bridge-debug-apk（GitHub Actionsで90日保持）
 
 ## 事前条件
@@ -57,3 +57,8 @@ v1.6.0では短い11文字のペアリングID、同一要求の再試行、承�
 6. docs/RELIABILITY.mdのシナリオを実機で確認
 
 CI成功はソース構文・テスト・APK生成の合格であり、実機や利用者のGAS / Ably環境での動作保証ではありません。iPad 9 / Android 13の実機確認が終わるまでは、完全無欠・本番安定と表記しないでください。
+
+
+## GitHub Release
+
+mainへのマージ後、Android Actionsがdebug APKをビルドし、`v1.7.0` タグとGitHub Releaseを作成してAPKを添付します。ReleaseのAPKは個人利用向けdebug署名版です。
