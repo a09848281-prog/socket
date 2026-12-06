@@ -5,6 +5,11 @@ import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
+import android.os.Handler
+import android.os.Looper
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -15,9 +20,14 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
 import org.json.JSONArray
+import org.json.JSONObject
 
 class MainActivity : Activity() {
     private lateinit var webView: WebView
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var realFixListener: LocationListener? = null
+    private var realFixTimeout: Runnable? = null
+    private var bestRealFix: Location? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -31,13 +41,28 @@ class MainActivity : Activity() {
             settings.javaScriptCanOpenWindowsAutomatically = false
             settings.setSupportMultipleWindows(false)
             webChromeClient = WebChromeClient()
-            webViewClient = WebViewClient()
+            webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    super.onPageFinished(view, url)
+                    if (hasLocationPermission()) {
+                        webView.postDelayed({
+                            if (!MockLocationService.isRunning) {
+                                webView.evaluateJavascript("if (typeof requestRealLocation === 'function') requestRealLocation('display');", null)
+                            }
+                        }, 700L)
+                    }
+                }
+            }
             addJavascriptInterface(NativeBridge(), "AndroidBridge")
         }
         setContentView(webView)
         webView.loadUrl("file:///android_asset/index.html")
         requestNeededPermissions()
     }
+
+    private fun hasLocationPermission(): Boolean =
+        checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+            checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
 
     private fun requestNeededPermissions() {
         val needed = mutableListOf<String>()
@@ -68,6 +93,19 @@ class MainActivity : Activity() {
     }
 
     inner class NativeBridge {
+        @JavascriptInterface
+        fun requestRealLocation(action: String): String {
+            if (MockLocationService.isRunning) {
+                return "仮位置情報の提供中です。先にリセットしてから実位置を取得してください。"
+            }
+            if (!hasLocationPermission()) {
+                runOnUiThread { requestNeededPermissions() }
+                return "位置情報の権限が必要です。"
+            }
+            runOnUiThread { beginRealLocationRequest() }
+            return if (action == "move") "本当の現在地を取得して移動を準備しています…" else "本当の現在地を取得しています…"
+        }
+
         @JavascriptInterface
         fun startMockRoute(
             routeJson: String,
@@ -149,7 +187,97 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun beginRealLocationRequest() {
+        finishRealLocationRequest(null, "位置情報を取得できませんでした。")
+        if (MockLocationService.isRunning) {
+            finishRealLocationRequest(null, "仮位置情報を停止してから実位置を取得してください。")
+            return
+        }
+        if (!hasLocationPermission()) {
+            finishRealLocationRequest(null, "位置情報の権限を許可してください。")
+            return
+        }
+
+        val manager = getSystemService(LOCATION_SERVICE) as LocationManager
+        val providers = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
+            .filter { provider -> try { manager.isProviderEnabled(provider) } catch (_: Exception) { false } }
+        if (providers.isEmpty()) {
+            finishRealLocationRequest(null, "端末の位置情報をONにしてください。")
+            return
+        }
+
+        bestRealFix = null
+        val listener = object : LocationListener {
+            override fun onLocationChanged(location: Location) {
+                if (location.isFromMockProvider) return
+                val previous = bestRealFix
+                val isBetter = previous == null ||
+                    (location.provider == LocationManager.GPS_PROVIDER && previous.provider != LocationManager.GPS_PROVIDER) ||
+                    (location.provider == previous.provider && location.accuracy < previous.accuracy)
+                if (isBetter) bestRealFix = Location(location)
+                if (location.provider == LocationManager.GPS_PROVIDER || location.accuracy <= 35f) {
+                    finishRealLocationRequest(bestRealFix, null)
+                }
+            }
+            override fun onProviderEnabled(provider: String) {}
+            override fun onProviderDisabled(provider: String) {}
+            @Suppress("DEPRECATION")
+            override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
+        }
+        realFixListener = listener
+
+        var registered = false
+        for (provider in providers) {
+            try {
+                manager.requestLocationUpdates(provider, 1000L, 0f, listener, Looper.getMainLooper())
+                registered = true
+            } catch (_: SecurityException) {
+            } catch (_: IllegalArgumentException) {
+            }
+        }
+        if (!registered) {
+            finishRealLocationRequest(null, "現在地プロバイダーを利用できません。位置情報設定を確認してください。")
+            return
+        }
+        realFixTimeout = Runnable {
+            val best = bestRealFix
+            if (best != null) finishRealLocationRequest(best, null)
+            else finishRealLocationRequest(null, "現在地を取得できませんでした。屋外などGPSを受信できる場所で再試行してください。")
+        }.also { mainHandler.postDelayed(it, 18000L) }
+    }
+
+    private fun finishRealLocationRequest(location: Location?, error: String?) {
+        realFixTimeout?.let { mainHandler.removeCallbacks(it) }
+        realFixTimeout = null
+        realFixListener?.let { listener ->
+            try { (getSystemService(LOCATION_SERVICE) as LocationManager).removeUpdates(listener) } catch (_: Exception) {}
+        }
+        realFixListener = null
+
+        val payload = if (location != null) {
+            JSONObject()
+                .put("ok", true)
+                .put("lat", location.latitude)
+                .put("lon", location.longitude)
+                .put("accuracy", location.accuracy.toDouble())
+                .put("time", location.time)
+                .put("provider", location.provider ?: "unknown")
+                .toString()
+        } else {
+            JSONObject()
+                .put("ok", false)
+                .put("message", error ?: "現在地を取得できませんでした。")
+                .toString()
+        }
+        runOnUiThread {
+            if (::webView.isInitialized) {
+                webView.evaluateJavascript("if (window.onRealLocationResult) window.onRealLocationResult($payload);", null)
+            }
+        }
+    }
+
     override fun onDestroy() {
+        finishRealLocationRequest(null, "画面を閉じました。")
         if (::webView.isInitialized) {
             webView.removeJavascriptInterface("AndroidBridge")
             webView.destroy()
