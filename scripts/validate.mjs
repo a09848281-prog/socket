@@ -109,6 +109,7 @@ assert.ok(app.includes("activeNamespace"), "Push activation must use an in-memor
 assert.ok(realtime.includes("auth_callback_failed"), "PWA must preserve the originating auth callback failure");
 assert.ok(realtime.includes("GAS_NETWORK_ERROR"), "PWA must classify browser-to-GAS network failures");
 assert.ok(realtime.includes("GAS_TOKEN_RESPONSE_INVALID"), "PWA must validate token response shape before passing it to Ably");
+assert.ok(realtime.includes("realtimeRequestTimeout: 25_000"), "Ably auth callback timeout must exceed the 20-second GAS request timeout");
 assert.ok(gas.includes('throw new BridgeError_("ably_http_" + status)'), "GAS must preserve safe Ably token HTTP diagnostics");
 assert.ok(gas.includes('throw new BridgeError_("ably_transport_error")'), "GAS must classify Ably token transport failures");
 assert.ok(realtime.includes("options.plugins = { Push: window.AblyPushPlugin }"),
