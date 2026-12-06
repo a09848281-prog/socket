@@ -199,6 +199,9 @@ assert.ok(bridgeRuntime.includes("reconnectAttempts"), "Ably retry backoff count
 assert.ok(mainActivity.includes("diagnosticTask?.let(handler::removeCallbacks)"), "Diagnostic handler must be cleaned up on Activity destroy");
 assert.ok(mainActivity.includes("handler.postDelayed(this, 2000)"),
   "Android Ably diagnostic status is not refreshed while visible");
+assert.ok(bridgeRuntime.includes("lastAuthCallbackError"), "Android token callback error must be retained for diagnostics");
+assert.ok(bridgeRuntime.includes("認証トークン取得失敗"), "Android token callback errors must be visible in diagnostics");
+assert.ok(bridgeRuntime.includes('connectionState = "認証エラー"'), "Android auth callback failures must be distinguishable from a transport disconnect");
 assert.ok(bridgeRuntime.includes("connectionState"), "Android Ably state is not exposed");
 assert.ok(bridgeRuntime.includes('channelDiagnostics[label] = channel.state.toString()') &&
   bridgeRuntime.includes('observeChannel("通知"') &&
