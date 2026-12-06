@@ -14,6 +14,8 @@ const sw = read("pwa/sw.js");
 const gas = read("gas/Code.gs");
 const gradle = read("android/app/build.gradle.kts");
 const pagesWorkflow = read(".github/workflows/pages.yml");
+const androidWorkflow = read(".github/workflows/android.yml");
+const releaseNotes = read("docs/RELEASE_NOTES_v1.7.0.md");
 
 const htmlIds = [...html.matchAll(/\bid="([^"]+)"/g)].map((match) => match[1]);
 assert.equal(new Set(htmlIds).size, htmlIds.length, "HTML contains duplicate IDs");
@@ -82,6 +84,10 @@ assert.ok(sw.includes("notification-bridge-shell-v9"), "Service Worker shell cac
 assert.ok(exists("tests/protocol.test.mjs"), "Protocol unit tests are missing");
 assert.ok(exists("tests/realtime.test.mjs"), "Ably realtime regression tests are missing");
 assert.ok(exists("tests/sw.test.mjs"), "Service Worker notification regression tests are missing");
+assert.ok(releaseNotes.includes("Notification Bridge v1.7.0"), "v1.7.0 release notes are missing");
+assert.ok(androidWorkflow.includes("gh release create v1.7.0"), "main push must publish the v1.7.0 GitHub Release");
+assert.ok(androidWorkflow.includes('--target "$GITHUB_SHA"'), "GitHub Release tag must point at the exact main commit");
+assert.ok(androidWorkflow.includes("contents: write"), "Android release workflow requires contents write permission");
 assert.ok(app.includes("connected !== true"), "PWA must not report a local connection-wait timeout as connected");
 assert.ok(app.includes("render(sessionKey, generation).catch"), "PWA must refresh notification UI after an Ably reconnect");
 
