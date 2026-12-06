@@ -845,6 +845,18 @@ async function requestPairing(pairingIdValue = null, codeValue = null) {
     }
     if (generation !== sessionGeneration || key !== activeKey) return false;
 
+    // Remove the old namespace's push subscription before Android approves a
+    // replacement pairing and the GAS token scope changes to the new namespace.
+    const oldNamespace = await get("meta", "namespace");
+    const oldPushEnabled = (await get("meta", "pushEnabled")) === true;
+    if (oldNamespace && oldPushEnabled) {
+      if (!bridge) await connect(oldNamespace, deviceId);
+      if (!bridge) throw new Error("旧端末のWeb Pushを解除できません。先に再接続してください");
+      await bridge.deactivatePush();
+      await put("meta", "pushEnabled", false);
+      if (generation !== sessionGeneration || key !== activeKey) return false;
+    }
+
     // Persist before the request so a page suspension during network activity
     // can resume status polling after the next unlock.
     await put("meta", "pairingId", pairingId);
