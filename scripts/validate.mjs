@@ -12,6 +12,7 @@ const store = read("pwa/store.js");
 const protocol = read("pwa/protocol.mjs");
 const sw = read("pwa/sw.js");
 const gas = read("gas/Code.gs");
+const bridgeRuntime = read("android/app/src/main/java/com/example/notificationbridge/BridgeRuntime.kt");
 const gradle = read("android/app/build.gradle.kts");
 const pagesWorkflow = read(".github/workflows/pages.yml");
 const androidWorkflow = read(".github/workflows/android.yml");
@@ -82,15 +83,15 @@ const versionName = gradle.match(/versionName = "([^"]+)"/)?.[1];
 const appVersion = pagesWorkflow.match(/appVersion: "([^"]+)"/)?.[1];
 assert.equal(versionName, appVersion, "Android and PWA runtime versions must match");
 assert.equal(versionName, "1.7.3", "This branch must be the v1.7.3 release");
-assert.ok(gradle.includes("versionCode = 10"), "Android versionCode must be 9");
-assert.ok(sw.includes("notification-bridge-shell-v12"), "Service Worker shell cache must be invalidated for v1.7.2");
+assert.ok(gradle.includes("versionCode = 10"), "Android versionCode must be 10");
+assert.ok(sw.includes("notification-bridge-shell-v12"), "Service Worker shell cache must be invalidated for v1.7.3");
 
 assert.ok(exists("tests/protocol.test.mjs"), "Protocol unit tests are missing");
 assert.ok(exists("tests/realtime.test.mjs"), "Ably realtime regression tests are missing");
 assert.ok(exists("tests/sw.test.mjs"), "Service Worker notification regression tests are missing");
 assert.ok(exists("tests/push-permission.test.mjs"), "Web Push permission gesture regression tests are missing");
-assert.ok(releaseNotes.includes("Notification Bridge v1.7.3"), "v1.7.2 release notes are missing");
-assert.ok(androidWorkflow.includes("gh release create v1.7.3"), "main push must publish the v1.7.2 GitHub Release");
+assert.ok(releaseNotes.includes("Notification Bridge v1.7.3"), "v1.7.3 release notes are missing");
+assert.ok(androidWorkflow.includes("gh release create v1.7.3"), "main push must publish the v1.7.3 GitHub Release");
 assert.ok(androidWorkflow.includes('--target "$GITHUB_SHA"'), "GitHub Release tag must point at the exact main commit");
 assert.ok(androidWorkflow.includes("contents: write"), "Android release workflow requires contents write permission");
 assert.ok(app.includes("connected !== true"), "PWA must not report a local connection-wait timeout as connected");
@@ -155,7 +156,6 @@ const manifest = read("android/app/src/main/AndroidManifest.xml");
 const mainActivity = read("android/app/src/main/java/com/example/notificationbridge/MainActivity.kt");
 const relayService = read("android/app/src/main/java/com/example/notificationbridge/RelayForegroundService.kt");
 const notificationService = read("android/app/src/main/java/com/example/notificationbridge/NotificationRelayService.kt");
-const bridgeRuntime = read("android/app/src/main/java/com/example/notificationbridge/BridgeRuntime.kt");
 assert.ok(manifest.includes('android:foregroundServiceType="specialUse"'),
   "Android foreground service type is not declared");
 assert.ok(manifest.includes("FOREGROUND_SERVICE_SPECIAL_USE"),
