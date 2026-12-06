@@ -39,12 +39,20 @@ class RelayForegroundService : Service() {
         } else {
             0
         }
-        ServiceCompat.startForeground(
-            this,
-            NOTIFICATION_ID,
-            buildNotification(),
-            foregroundType
-        )
+        try {
+            ServiceCompat.startForeground(
+                this,
+                NOTIFICATION_ID,
+                buildNotification(),
+                foregroundType
+            )
+        } catch (error: Exception) {
+            SecureStore(this).put("foregroundEnabled", "false")
+            isRunning = false
+            BridgeRuntime.stop()
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
         isRunning = true
         SecureStore(this).put("foregroundEnabled", "true")
         NotificationRelayService.instance?.let { BridgeRuntime.restart(it) }
@@ -101,9 +109,15 @@ class RelayForegroundService : Service() {
             private set
 
         fun start(context: Context) {
-            SecureStore(context).put("foregroundEnabled", "true")
+            val store = SecureStore(context)
+            store.put("foregroundEnabled", "true")
             val intent = Intent(context, RelayForegroundService::class.java)
-            ContextCompat.startForegroundService(context, intent)
+            try {
+                ContextCompat.startForegroundService(context, intent)
+            } catch (error: Exception) {
+                store.put("foregroundEnabled", "false")
+                throw error
+            }
         }
 
         fun stop(context: Context) {
