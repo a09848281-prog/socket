@@ -62,18 +62,27 @@ function createPairing_(r) {
   if (sheet.getLastRow() >= MAX_PAIRING_ROWS + 1) throw new BridgeError_("pairing_storage_limit");
   if (findRow_(sheet, "pairingId", r.pairingId)) throw new BridgeError_("pairing_exists");
 
-  // One Android identity can have only one live pairing request. This prevents
-  // overlapping QR codes from overwriting the local approval secret on Android.
-  const statusColumn = headerIndex_(sheet, "status");
-  const androidColumn = headerIndex_(sheet, "androidDeviceId");
-  const expiryColumn = headerIndex_(sheet, "expiresAt");
-  for (let row = 2; row <= sheet.getLastRow(); row++) {
-    const sameDevice = String(sheet.getRange(row, androidColumn).getValue()) === r.androidDeviceId;
-    const status = String(sheet.getRange(row, statusColumn).getValue());
-    const expiresAt = Number(sheet.getRange(row, expiryColumn).getValue());
-    if (sameDevice && (status === "created" || status === "pending_approval") && expiresAt >= now) {
-      sheet.getRange(row, statusColumn).setValue("expired");
+  // One Android identity can have only one live pairing request. Read once
+  // and write one status column instead of making three sheet calls per row.
+  const lastPairingRow = sheet.getLastRow();
+  if (lastPairingRow >= 2) {
+    const headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
+    const statusIndex = headers.indexOf("status");
+    const androidIndex = headers.indexOf("androidDeviceId");
+    const expiryIndex = headers.indexOf("expiresAt");
+    if ([statusIndex, androidIndex, expiryIndex].some((index) => index < 0)) {
+      throw new BridgeError_("schema_error");
     }
+    const rows = sheet.getRange(2, 1, lastPairingRow - 1, headers.length).getValues();
+    const statuses = rows.map((values) => {
+      const sameDevice = String(values[androidIndex]) === r.androidDeviceId;
+      const status = String(values[statusIndex]);
+      const expiresAt = Number(values[expiryIndex]);
+      return [sameDevice && (status === "created" || status === "pending_approval") && expiresAt >= now
+        ? "expired"
+        : status];
+    });
+    sheet.getRange(2, statusIndex + 1, statuses.length, 1).setValues(statuses);
   }
 
   const pairingValues = {
@@ -138,29 +147,36 @@ function pendingPairing_(r) {
   const expectedHash = sha256_(r.androidCredential);
   let approvedFallback = null;
   let foundExpired = false;
+  const lastRow = sheet.getLastRow();
+  if (lastRow >= 2) {
+    const headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
+    const rows = sheet.getRange(2, 1, lastRow - 1, headers.length).getValues();
+    const index = Object.fromEntries(headers.map((header, position) => [header, position]));
 
-  for (let row = sheet.getLastRow(); row >= 2; row--) {
-    const p = rowToObject_(sheet, row);
-    if (String(p.androidDeviceId) !== r.androidDeviceId) continue;
-    if (!constantTimeEqual_(expectedHash, String(p.androidCredentialHash))) continue;
+    // Scan one in-memory snapshot from newest to oldest; do not read each row
+    // separately from Sheets for every three-second polling request.
+    for (let cursor = rows.length - 1; cursor >= 0; cursor--) {
+      const values = rows[cursor];
+      if (String(values[index.androidDeviceId]) !== r.androidDeviceId) continue;
+      if (!constantTimeEqual_(expectedHash, String(values[index.androidCredentialHash]))) continue;
 
-    if (p.status === "approved") {
-      if (!approvedFallback) approvedFallback = p;
-      continue;
-    }
-
-    if (p.status === "expired" || Number(p.expiresAt) < Date.now()) {
-      foundExpired = true;
-      continue;
-    }
-
-    if (p.status === "created" || p.status === "pending_approval") {
-      return json_({
-        ok: true,
-        status: p.status,
-        pairingId: p.pairingId,
-        pwaDeviceId: p.pwaDeviceId || ""
-      });
+      const p = Object.fromEntries(headers.map((header, position) => [header, values[position]]));
+      if (p.status === "approved") {
+        if (!approvedFallback) approvedFallback = p;
+        continue;
+      }
+      if (p.status === "expired" || Number(p.expiresAt) < Date.now()) {
+        foundExpired = true;
+        continue;
+      }
+      if (p.status === "created" || p.status === "pending_approval") {
+        return json_({
+          ok: true,
+          status: p.status,
+          pairingId: p.pairingId,
+          pwaDeviceId: p.pwaDeviceId || ""
+        });
+      }
     }
   }
 
@@ -236,7 +252,16 @@ function pairingStatus_(r) {
   if (p.status === "expired" || (Number(p.expiresAt) < Date.now() && p.status !== "approved")) {
     return json_({ ok: true, status: "expired" });
   }
-  if (p.status === "approved") return json_({ ok: true, status: "approved", namespace: p.namespace });
+  if (p.status === "approved") {
+    const pwaDevice = device_(p.pwaDeviceId);
+    const androidDevice = device_(p.androidDeviceId);
+    if (pwaDevice.status !== "active" || androidDevice.status !== "active" ||
+        String(pwaDevice.namespace) !== String(p.namespace) ||
+        String(androidDevice.namespace) !== String(p.namespace)) {
+      throw new BridgeError_("device_revoked");
+    }
+    return json_({ ok: true, status: "approved", namespace: p.namespace });
+  }
   return json_({ ok: true, status: p.status });
 }
 
