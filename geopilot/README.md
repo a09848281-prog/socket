@@ -1,4 +1,4 @@
-# GeoPilot 1.0.0
+# GeoPilot 1.1.0
 
 Android向けの仮位置情報シミュレーターです。GitHub Actionsでdebug APKを自動ビルドします。Android Studioは不要です。
 
@@ -10,11 +10,14 @@ Android向けの仮位置情報シミュレーターです。GitHub Actionsでde
 - 移動速度、精度、高度、繰り返し設定
 - お気に入り、エリア、ルートの端末内保存
 - JSONインポート・エクスポート
-- Androidフォアグラウンドサービスによる仮位置情報の提供
+- AndroidフォアグラウンドサービスによるGPS / NETWORK仮位置情報の提供
+- 本当の現在地を取得して地図上に別マーカー表示
+- 仮位置のリセットと実位置への復帰
+- 本当の現在地を出発点にした円形ルート移動
 
 ## APKの取得
 1. GitHubのActionsを開き、Build GeoPilot APKを選択します。
-2. 成功した実行を開き、ArtifactsのGeoPilot-v1.0.0-debug-apkをダウンロードします。
+2. 成功した実行を開き、ArtifactsのGeoPilot-v1.1.0-debug-apkをダウンロードします。
 3. ZIPを展開し、GeoPilot-debug.apkをAndroidに転送してインストールします。
 
 ## Androidでの初期設定
@@ -28,5 +31,5 @@ Android向けの仮位置情報シミュレーターです。GitHub Actionsでde
 - Android標準のテスト位置情報プロバイダーでモック位置を提供します。実際のGPS電波を書き換える機能ではありません。
 - Androidはモック位置情報として識別します。モック位置を拒否するアプリには反映されません。
 - 地図、タイル、住所検索にはインターネット接続が必要です。
-- Android 13 / 14以降の実機での動作確認は別途必要です。
+- Android 13 / 14以降の実機での動作確認は別途必要です。Bumpなど対象アプリを確認するときは、仮位置の開始後に対象アプリを一度終了して再起動し、位置を再取得させてください。
 - debug APKはテスト用署名です。Playストア向けrelease署名版ではありません。
