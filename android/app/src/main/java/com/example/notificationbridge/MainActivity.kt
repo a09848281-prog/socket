@@ -197,6 +197,9 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         pollTask?.let(handler::removeCallbacks)
+        pollTask = null
+        diagnosticTask?.let(handler::removeCallbacks)
+        diagnosticTask = null
         executor.shutdownNow()
         super.onDestroy()
     }
