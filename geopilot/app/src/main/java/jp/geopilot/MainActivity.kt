@@ -159,6 +159,26 @@ class MainActivity : Activity() {
         }
 
         @JavascriptInterface
+        fun pauseMock(): String {
+            return try {
+                startService(Intent(this@MainActivity, MockLocationService::class.java).setAction(MockLocationService.ACTION_PAUSE))
+                "一時停止しました。"
+            } catch (error: Exception) {
+                "一時停止できません: " + (error.message ?: error.javaClass.simpleName)
+            }
+        }
+
+        @JavascriptInterface
+        fun resumeMock(): String {
+            return try {
+                startService(Intent(this@MainActivity, MockLocationService::class.java).setAction(MockLocationService.ACTION_RESUME))
+                "移動を再開しました。"
+            } catch (error: Exception) {
+                "再開できません: " + (error.message ?: error.javaClass.simpleName)
+            }
+        }
+
+        @JavascriptInterface
         fun openDeveloperSettings(): String {
             return try {
                 startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
