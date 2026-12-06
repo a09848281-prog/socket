@@ -34,10 +34,12 @@ class MockLocationService : Service() {
     private var providerReady = false
     private var networkProviderReady = false
     private var finished = false
+    private var paused = false
+    private var pausedDistanceMeters = 0.0
 
     private val tick = object : Runnable {
         override fun run() {
-            if (!providerReady || points.isEmpty()) return
+            if (!providerReady || points.isEmpty() || paused || finished) return
             try {
                 val elapsed = (SystemClock.elapsedRealtime() - startElapsedMs) / 1000.0
                 val distance = when {
@@ -50,6 +52,7 @@ class MockLocationService : Service() {
                 if (!repeatRoute && totalLength > 0.01 && distance >= totalLength && !finished) {
                     finished = true
                     updateNotification("終点に到着しました。位置を保持しています。")
+                    return
                 }
                 handler.postDelayed(this, 1000L)
             } catch (error: Exception) {
@@ -66,7 +69,24 @@ class MockLocationService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_START) {
+        when (intent?.action) {
+            ACTION_PAUSE -> {
+                if (isRunning && !paused && !finished) {
+                    pausedDistanceMeters = ((SystemClock.elapsedRealtime() - startElapsedMs) / 1000.0 * speedMps).coerceIn(0.0, totalLength)
+                    paused = true
+                    handler.removeCallbacks(tick)
+                    updateNotification("一時停止中")
+                }
+            }
+            ACTION_RESUME -> {
+                if (isRunning && paused && !finished) {
+                    startElapsedMs = SystemClock.elapsedRealtime() - (pausedDistanceMeters / speedMps * 1000.0).toLong()
+                    paused = false
+                    tick.run()
+                    updateNotification("仮の位置情報を提供中")
+                }
+            }
+            ACTION_START -> {
             try {
                 startAsForeground()
                 parseRoute(
@@ -107,7 +127,7 @@ class MockLocationService : Service() {
 
     private fun parseRoute(json: String, speed: Double, repeat: Boolean, accuracy: Float, altitude: Double) {
         val array = JSONArray(json)
-        require(array.length() in 1..2500) { "地点数が不正です。" }
+        require(array.length() in 2..2500) { "地点数は2〜2500地点にしてください。" }
         val newPoints = ArrayList<Point>(array.length())
         for (index in 0 until array.length()) {
             val item = array.getJSONObject(index)
@@ -118,7 +138,8 @@ class MockLocationService : Service() {
             newPoints += Point(lat, lon)
         }
         points = newPoints
-        speedMps = speed.coerceIn(0.0, 80.0)
+        require(speed.isFinite() && speed > 0.0) { "移動速度は0より大きい値にしてください。" }
+        speedMps = speed.coerceIn(0.5, 30.0)
         repeatRoute = repeat
         accuracyMeters = accuracy.coerceIn(1f, 1000f)
         altitudeMeters = altitude.coerceIn(-1000.0, 10000.0)
@@ -126,6 +147,9 @@ class MockLocationService : Service() {
             Segment(pair.first, pair.second, distanceMeters(pair.first, pair.second), bearing(pair.first, pair.second))
         }
         totalLength = segments.sumOf { it.length }
+        require(totalLength.isFinite() && totalLength >= 2.0) { "経路が短すぎます。" }
+        paused = false
+        pausedDistanceMeters = 0.0
     }
 
     @Suppress("DEPRECATION")
@@ -217,6 +241,8 @@ class MockLocationService : Service() {
         segments = emptyList()
         totalLength = 0.0
         finished = false
+        paused = false
+        pausedDistanceMeters = 0.0
     }
 
     private fun createNotificationChannel() {
@@ -295,6 +321,8 @@ class MockLocationService : Service() {
             private set
 
         const val ACTION_START = "jp.geopilot.action.START"
+        const val ACTION_PAUSE = "jp.geopilot.action.PAUSE"
+        const val ACTION_RESUME = "jp.geopilot.action.RESUME"
         const val EXTRA_ROUTE = "route"
         const val EXTRA_SPEED = "speed"
         const val EXTRA_REPEAT = "repeat"
