@@ -41,6 +41,10 @@ for (const match of shellMatch[1].matchAll(/["']\.\/([^"']+)["']/g)) {
 }
 assert.ok(sw.includes('key.startsWith("notification-bridge-shell-")'),
   "Service worker cleanup must be limited to this application's cache namespace");
+assert.ok(pagesWorkflow.includes("name: github-pages-${{ github.run_id }}-${{ github.run_attempt }}"),
+  "Pages artifact name must be unique per workflow attempt");
+assert.ok(pagesWorkflow.includes("artifact_name: github-pages-${{ github.run_id }}-${{ github.run_attempt }}"),
+  "Pages deploy must select the artifact for the current workflow attempt");
 assert.ok(sw.includes('fetch(event.request, { cache: "no-store" })'),
   "Runtime GAS configuration must bypass stale HTTP cache");
 assert.ok(shellMatch[1].includes("./protocol.mjs"),
