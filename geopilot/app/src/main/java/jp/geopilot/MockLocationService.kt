@@ -32,6 +32,7 @@ class MockLocationService : Service() {
     private var altitudeMeters = 0.0
     private var startElapsedMs = 0L
     private var providerReady = false
+    private var networkProviderReady = false
     private var finished = false
 
     private val tick = object : Runnable {
@@ -141,13 +142,20 @@ class MockLocationService : Service() {
             false, true, false, false, true, true, true,
             Criteria.POWER_HIGH, Criteria.ACCURACY_FINE
         )
-        locationManager.addTestProvider(
-            LocationManager.NETWORK_PROVIDER,
-            true, false, true, false, true, true, false,
-            Criteria.POWER_LOW, Criteria.ACCURACY_COARSE
-        )
         locationManager.setTestProviderEnabled(LocationManager.GPS_PROVIDER, true)
-        locationManager.setTestProviderEnabled(LocationManager.NETWORK_PROVIDER, true)
+        networkProviderReady = false
+        try {
+            locationManager.addTestProvider(
+                LocationManager.NETWORK_PROVIDER,
+                true, false, true, false, true, true, false,
+                Criteria.POWER_LOW, Criteria.ACCURACY_COARSE
+            )
+            locationManager.setTestProviderEnabled(LocationManager.NETWORK_PROVIDER, true)
+            networkProviderReady = true
+        } catch (_: Exception) {
+            // NETWORK_PROVIDERが利用できない端末でもGPS単独で継続する。
+            try { locationManager.removeTestProvider(LocationManager.NETWORK_PROVIDER) } catch (_: Exception) { }
+        }
         providerReady = true
     }
 
@@ -188,7 +196,9 @@ class MockLocationService : Service() {
             elapsedRealtimeNanos = elapsedNanos
         }
         locationManager.setTestProviderLocation(LocationManager.GPS_PROVIDER, gpsLocation)
-        locationManager.setTestProviderLocation(LocationManager.NETWORK_PROVIDER, networkLocation)
+        if (networkProviderReady) {
+            try { locationManager.setTestProviderLocation(LocationManager.NETWORK_PROVIDER, networkLocation) } catch (_: Exception) { networkProviderReady = false }
+        }
     }
 
     @Suppress("DEPRECATION")
@@ -197,9 +207,12 @@ class MockLocationService : Service() {
         isRunning = false
         providerReady = false
         try { locationManager.setTestProviderEnabled(LocationManager.GPS_PROVIDER, false) } catch (_: Exception) { }
-        try { locationManager.setTestProviderEnabled(LocationManager.NETWORK_PROVIDER, false) } catch (_: Exception) { }
+        if (networkProviderReady) {
+            try { locationManager.setTestProviderEnabled(LocationManager.NETWORK_PROVIDER, false) } catch (_: Exception) { }
+        }
         try { locationManager.removeTestProvider(LocationManager.GPS_PROVIDER) } catch (_: Exception) { }
         try { locationManager.removeTestProvider(LocationManager.NETWORK_PROVIDER) } catch (_: Exception) { }
+        networkProviderReady = false
         points = emptyList()
         segments = emptyList()
         totalLength = 0.0
