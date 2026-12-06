@@ -21,6 +21,10 @@
 - Android versionCode: 7
 - PWA appVersion: 1.7.0
 
+## 公開手順の注意
+- GitHub Pagesはmainへの反映後にActionsが自動公開します。Android APKはGitHub Releaseへ添付します。
+- GASは利用者のGoogleアカウント上の既存Webアプリへ自動反映できません。`gas/Code.gs` を既存Apps Scriptへ貼り替え、Webアプリを新バージョンとして再デプロイしてください。通常は既存 `/exec` URLを継続利用できます。
+
 ## 制約・検証状況
 - APKは個人利用向けdebug署名です。Play Store向けrelease署名ビルドではありません。
 - GitHub Actionsのテスト・ビルドは実行しますが、利用者のAndroid 13 / iPad 9 / Ably / GAS環境での実配送は実機確認が必要です。
