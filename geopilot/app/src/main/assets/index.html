@@ -3,153 +3,101 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<meta name="theme-color" content="#121c2b">
-<title>GeoPilot</title>
+<meta name="theme-color" content="#ffffff">
+<title>GeoPilot 1.2</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <style>
-:root{--bg:#101a29;--panel:#18263a;--panel2:#20324a;--line:#31445d;--text:#edf4fc;--muted:#a7b7ca;--blue:#4da3ff;--green:#36c98b;--amber:#f2b85b}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px system-ui,sans-serif}header{height:58px;display:flex;align-items:center;gap:12px;padding:0 16px;background:#0c1421;border-bottom:1px solid var(--line)}.logo{font-size:20px;font-weight:800}.logo span{color:var(--blue)}.sub{color:var(--muted);font-size:12px}.status{margin-left:auto;border:1px solid var(--line);border-radius:18px;padding:7px 11px;color:var(--muted)}.layout{display:grid;grid-template-columns:350px 1fr;height:calc(100dvh - 58px)}aside{overflow:auto;padding:12px;border-right:1px solid var(--line)}.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:10px}.card h3{margin:0 0 10px;font-size:14px}.row{display:flex;gap:7px;align-items:center;margin:7px 0}.row label{width:82px;color:var(--muted);font-size:12px;flex-shrink:0}input,select{background:#0e1927;border:1px solid var(--line);color:var(--text);border-radius:7px;padding:9px;width:100%;outline:none}button{border:1px solid var(--line);border-radius:8px;background:var(--panel2);color:var(--text);padding:9px 10px;font-weight:650;cursor:pointer}button.primary{background:#1768b7;border-color:#3e91e8}button.good{background:#146a4b;border-color:#23976d}button.warn{background:#6b3436;border-color:#a14e53}button.small{font-size:12px;padding:7px 9px}.buttons{display:flex;flex-wrap:wrap;gap:7px}.buttons button{flex:1}.hint{font-size:11px;color:var(--muted);line-height:1.5}.section{font-weight:750;color:#cde4ff;margin:12px 2px 8px}.list{display:grid;gap:6px}.item{display:flex;align-items:center;gap:8px;background:#102033;border:1px solid var(--line);padding:8px;border-radius:8px}.item span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mapWrap{position:relative;min-width:0}#map{height:100%;width:100%;background:#dce6ef}.mapTools{position:absolute;z-index:500;top:12px;left:12px;display:flex;gap:6px}.mapTools button{box-shadow:0 2px 8px #0004;background:#15283ce8}.bottomInfo{position:absolute;z-index:500;bottom:12px;left:12px;background:#102033ed;border:1px solid var(--line);border-radius:9px;padding:9px 12px;color:var(--muted);font-size:12px}
-@media(max-width:760px){.layout{grid-template-columns:1fr;grid-template-rows:48% 52%;height:calc(100dvh - 58px)}.mapWrap{grid-row:1}aside{grid-row:2;border-right:0;border-top:1px solid var(--line);padding:9px}.mapTools{top:8px;left:8px}.bottomInfo{bottom:8px;left:8px}}
+:root{color-scheme:light;--ink:#182230;--muted:#64748b;--line:#dce3ea;--blue:#1769aa;--green:#16865d;--red:#b33b42}
+*{box-sizing:border-box}body{margin:0;background:#f5f7fa;color:var(--ink);font:15px system-ui,-apple-system,sans-serif}
+header{height:54px;background:#fff;border-bottom:1px solid var(--line);display:flex;align-items:center;padding:0 15px;gap:9px;font-weight:800;font-size:19px}
+header small{font-size:12px;color:var(--muted);font-weight:500}#status{margin-left:auto;font-size:12px;color:var(--muted);font-weight:600}
+main{height:calc(100dvh - 54px);display:grid;grid-template-columns: minmax(0,1fr) 320px}
+#map{width:100%;height:100%;background:#e9eef3}.panel{background:#fff;border-left:1px solid var(--line);padding:14px;overflow:auto}
+.card{border:1px solid var(--line);border-radius:13px;padding:13px;margin-bottom:11px;background:#fff}
+h2{font-size:14px;margin:0 0 10px}.modes,.actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+button{border:1px solid #cbd5df;background:#fff;color:var(--ink);border-radius:10px;padding:11px 9px;font-size:14px;font-weight:650;min-height:42px}
+button:active{transform:scale(.98)}button.selected{border-color:var(--blue);background:#eaf4fc;color:#12588f}
+button.primary{background:var(--blue);border-color:var(--blue);color:white}button.good{background:var(--green);border-color:var(--green);color:white}button.danger{color:var(--red);border-color:#e7c4c7}
+button:disabled{opacity:.45}
+#routeInfo,.hint{font-size:12px;color:var(--muted);line-height:1.5;margin-top:8px}
+label{display:block;font-size:12px;color:var(--muted);margin:8px 0 5px}
+input[type=range]{width:100%;accent-color:var(--blue)}
+#speedValue{font-weight:750;color:var(--blue)}
+.wide{width:100%;margin-top:8px}
+#savedList{display:grid;gap:6px}.savedRow{display:flex;gap:6px}.savedRow button:first-child{flex:1;text-align:left}
+#mapHint{position:absolute;z-index:500;top:12px;left:12px;background:#fff;padding:8px 11px;border-radius:9px;box-shadow:0 2px 10px #0002;font-size:12px}
+.mapBox{position:relative;min-width:0;min-height:0}
+@media(max-width:760px){main{grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) auto}.panel{border-left:0;border-top:1px solid var(--line);max-height:44dvh;padding:9px}.card{padding:10px;margin-bottom:8px}#mapHint{top:8px;left:8px}}
 </style>
 </head>
 <body>
-<header><div class="logo">Geo<span>Pilot</span></div><div class="sub">位置情報シミュレーター</div><div class="status" id="status">● 待機中</div></header>
-<div class="layout">
-<aside>
-<div class="card"><h3>📍 位置を指定</h3>
-<div class="row"><label>緯度</label><input id="lat" type="number" step="0.000001" value="35.681236"></div>
-<div class="row"><label>経度</label><input id="lon" type="number" step="0.000001" value="139.767125"></div>
-<div class="buttons"><button class="primary" onclick="applyCoords()">座標を反映</button><button onclick="setMode('point')">地図で選択</button></div>
-<div class="row"><input id="search" placeholder="住所・施設名を検索"><button onclick="searchPlace()">検索</button></div><div class="hint">地図をタップすると地点が更新されます。</div></div>
-<div class="card"><h3>🧭 本当の現在地</h3>
-<div class="hint" id="realLocationInfo">実際の現在地を取得しています…</div>
-<div class="buttons"><button class="primary" onclick="requestRealLocation('display')">本当の現在地を取得</button><button class="warn" onclick="resetToRealLocation()">リセット・実位置に戻す</button></div>
-<div class="buttons"><button class="good" onclick="startFromRealLocation()">本当の現在地から移動開始</button></div>
-<div class="hint">実際の位置は緑の点で表示します。移動開始時は実位置を取り直し、そこを中心に指定半径のルートを作ります。仮位置を停止すると実位置の再取得を試みます。</div></div>
-<div class="card"><h3>⭕ エリアを作成</h3>
-<div class="row"><label>半径 (m)</label><input id="radius" type="number" min="10" max="100000" value="500"></div>
-<div class="buttons"><button onclick="makeCircle()">円を作成</button><button onclick="setMode('polygon')">多角形を描く</button><button onclick="finishPolygon()">多角形を確定</button></div><div class="hint">円は選択地点が中心です。多角形は地図を順にタップして頂点を追加します。</div></div>
-<div class="card"><h3>🚶 移動シミュレーション</h3>
-<div class="row"><label>パターン</label><select id="pattern"><option value="orbit">円周を一周</option><option value="spiral">螺旋移動</option><option value="grid">格子状に巡回</option><option value="random">範囲内ランダム</option><option value="edge">外周を巡回</option></select></div>
-<div class="row"><label>速度 m/s</label><input id="speed" type="number" min="0" max="80" step="0.5" value="3.0"></div>
-<div class="row"><label>精度 m</label><input id="accuracy" type="number" min="1" max="1000" value="3"></div>
-<div class="row"><label>高度 m</label><input id="altitude" type="number" min="-1000" max="10000" value="0"></div>
-<div class="row"><label>繰り返し</label><input id="repeat" type="checkbox" checked style="width:auto"></div>
-<div class="buttons"><button onclick="addRouteMode()">ルート地点を追加</button><button onclick="clearRoute()">ルート消去</button></div>
-<div class="buttons"><button class="good" onclick="startArea()">エリア内を移動</button><button class="primary" onclick="startPoint()">指定地点に設定</button></div>
-<div class="buttons"><button class="warn" onclick="stopMock()">停止・解除</button><button onclick="openDev()">開発者設定</button></div><div class="hint" id="routeInfo">ルート地点: 0</div></div>
-<div class="card"><h3>⭐ 保存データ</h3>
-<div class="buttons"><button onclick="saveFavorite()">地点を保存</button><button onclick="saveArea()">エリアを保存</button><button onclick="saveRoute()">ルートを保存</button></div>
-<div class="section">お気に入り地点</div><div class="list" id="favorites"></div><div class="section">保存したエリア・ルート</div><div class="list" id="savedAreas"></div>
-<div class="buttons" style="margin-top:8px"><button class="small" onclick="exportData()">JSON書き出し</button><button class="small" onclick="document.getElementById('importFile').click()">JSON読み込み</button><input hidden type="file" id="importFile" accept="application/json" onchange="importData(event)"></div></div>
-<div class="card"><h3>🛰️ Android設定</h3><div class="hint">1. 開発者向けオプションを有効化<br>2.「仮の現在地情報アプリ」でGeoPilotを選択<br>3. 開始すると仮位置情報を提供します。<br><br>GPSとネットワーク位置情報の両方にAndroidの仮位置を配信します。ただし実際のGPS電波を書き換える機能ではなく、モック位置を拒否するアプリや独自の位置情報取得方式を使うアプリでは反映されない場合があります。</div></div>
+<header>📍 GeoPilot <small>かんたん経路移動</small><span id="status">● 待機中</span></header>
+<main>
+<div class="mapBox"><div id="map"></div><div id="mapHint">地図を動かして経路を作成</div></div>
+<aside class="panel">
+<section class="card">
+<h2>① 経路を作る</h2>
+<div class="modes"><button id="freeBtn" class="selected" onclick="setMode('free')">✏️ 指で描く</button><button id="pointBtn" onclick="setMode('point')">📍 点を置く</button></div>
+<div class="actions" style="margin-top:8px"><button onclick="undoRoute()">↶ 1つ戻す</button><button class="danger" onclick="clearRoute()">消去</button></div>
+<div id="routeInfo">地点 0 / 2500</div>
+<p class="hint">指で線を描くか、地図をタップして地点を追加します。道路には沿わず、描いた線の通りに移動します。</p>
+</section>
+<section class="card">
+<h2>② 移動速度</h2>
+<label>速度：<span id="speedValue">3.0 m/s</span></label>
+<input id="speed" type="range" min="0.5" max="30" step="0.5" value="3" oninput="updateSpeed()">
+<div class="actions"><button onclick="reverseRoute()">⇄ 逆方向</button><button onclick="saveRoute()">保存</button></div>
+<div id="savedList"></div>
+</section>
+<section class="card">
+<h2>③ 操作</h2>
+<button class="wide good" id="startBtn" onclick="startRoute()">▶ 移動開始</button>
+<div class="actions"><button id="pauseBtn" onclick="pauseRoute()" disabled>Ⅱ 一時停止</button><button class="danger" onclick="stopRoute()">■ 停止</button></div>
+<button class="wide" onclick="resetLocation()">↩ 仮位置を解除して実位置に戻す</button>
+<button class="wide" onclick="showRealLocation()">現在地を取得・表示</button>
+<p class="hint" id="locationInfo">実位置は緑の点で表示します。位置情報の権限が必要です。</p>
+</section>
+<section class="card">
+<h2>設定</h2>
+<button class="wide" onclick="openDevSettings()">Androidの仮位置アプリ設定</button>
+<p class="hint">Androidの開発者向けオプションでGeoPilotを仮の現在地情報アプリに指定してください。モック位置を拒否するアプリには反映されません。</p>
+</section>
 </aside>
-<div class="mapWrap"><div id="map"></div><div class="mapTools"><button onclick="map.setZoom(map.getZoom()+1)">＋</button><button onclick="map.setZoom(map.getZoom()-1)">−</button><button onclick="map.setView([35.681236,139.767125],13)">東京駅</button></div><div class="bottomInfo" id="mapInfo">地図をタップして位置を選択</div></div>
-</div>
+</main>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
-let map,marker=null,realMarker=null,circle=null,polygon=null,routeLine=null,routeMarkers=[];
-let selected={lat:35.681236,lon:139.767125},mode='point',polygonPoints=[],routePoints=[];
-let realLocation=null,pendingRealAction='display';
-let favorites=JSON.parse(localStorage.getItem('gp_favorites')||'[]'),saved=JSON.parse(localStorage.getItem('gp_saved')||'[]');
-function $(id){return document.getElementById(id)}
-function toast(message){$('mapInfo').textContent=message}
-function setStatus(message,color){$('status').textContent='● '+message;$('status').style.color=color||'#a7b7ca'}
-function syncCoords(){$('lat').value=selected.lat.toFixed(6);$('lon').value=selected.lon.toFixed(6)}
-function setSelected(point){selected={lat:Number(point.lat),lon:Number(point.lon)};syncCoords();if(marker)marker.setLatLng([selected.lat,selected.lon]);else marker=L.marker([selected.lat,selected.lon]).addTo(map);toast(selected.lat.toFixed(6)+', '+selected.lon.toFixed(6))}
-function displayRealLocation(point){
-  realLocation={lat:Number(point.lat),lon:Number(point.lon),accuracy:Number(point.accuracy||0),time:Number(point.time||Date.now()),provider:String(point.provider||'unknown')};
-  try{localStorage.setItem('gp_last_real_location',JSON.stringify(realLocation))}catch(e){}
-  if(realMarker)realMarker.setLatLng([realLocation.lat,realLocation.lon]);
-  else realMarker=L.circleMarker([realLocation.lat,realLocation.lon],{radius:9,color:'#fff',weight:3,fillColor:'#16a66a',fillOpacity:1}).addTo(map).bindTooltip('本当の現在地');
-  const stamp=new Date(realLocation.time).toLocaleTimeString('ja-JP');
-  $('realLocationInfo').textContent='緯度 '+realLocation.lat.toFixed(6)+' / 経度 '+realLocation.lon.toFixed(6)+' ・精度 約'+Math.round(realLocation.accuracy)+'m ・'+stamp+' ('+realLocation.provider+')';
-}
-function requestRealLocation(action){
-  pendingRealAction=action||'display';
-  if(!window.AndroidBridge){toast('Androidアプリ内で実行してください');return}
-  const message=AndroidBridge.requestRealLocation(pendingRealAction);
-  toast(message);
-}
-window.onRealLocationResult=function(result){
-  if(!result||!result.ok){
-    const message=result&&result.message?result.message:'現在地を取得できませんでした。';
-    $('realLocationInfo').textContent=message;
-    toast(message);setStatus('実位置を取得できません','#d66');
-    pendingRealAction='display';return;
-  }
-  displayRealLocation(result);
-  setSelected(result);
-  map.setView([result.lat,result.lon],17);
-  setStatus('実際の現在地を取得','#16a66a');
-  const action=pendingRealAction;pendingRealAction='display';
-  if(action==='move'){
-    const radius=Number($('radius').value);
-    if(!Number.isFinite(radius)||radius<10||radius>100000){toast('半径は10〜100000mで設定してください');return}
-    if(circle)map.removeLayer(circle);
-    if(polygon){map.removeLayer(polygon);polygon=null}
-    polygonPoints=[];
-    circle=L.circle([result.lat,result.lon],{radius:radius,color:'#4da3ff',fillColor:'#4da3ff',fillOpacity:.13,weight:2}).addTo(map);
-    const generated=circleRoute($('pattern').value);
-    const origin={lat:result.lat,lon:result.lon};
-    const path=[origin].concat(generated);
-    const last=path[path.length-1];
-    if(map.distance([last.lat,last.lon],[origin.lat,origin.lon])>1)path.push(origin);
-    if(routeLine)map.removeLayer(routeLine);
-    routeLine=L.polyline(path.map(function(p){return[p.lat,p.lon]}),{color:'#e98b37',weight:4}).addTo(map);
-    $('routeInfo').textContent='実位置から出発するルート: '+path.length+'地点';
-    map.fitBounds(circle.getBounds());
-    startSimulation(path);
-  }else{
-    toast('本当の現在地を緑の点で表示しました。');
-  }
-};
-function resetToRealLocation(){
-  if(!window.AndroidBridge){toast('Androidアプリ内で実行してください');return}
-  pendingRealAction='reset';
-  AndroidBridge.stopMock();
-  setStatus('リセット中','#f2b85b');
-  toast('仮位置を解除中。本当の現在地を再取得します…');
-  setTimeout(function(){requestRealLocation('reset')},1200);
-}
-function startFromRealLocation(){
-  if(!window.AndroidBridge){toast('Androidアプリ内で実行してください');return}
-  pendingRealAction='move';
-  AndroidBridge.stopMock();
-  setStatus('実位置から移動準備中','#f2b85b');
-  toast('仮位置をいったん解除し、本当の現在地を取得してから移動します…');
-  setTimeout(function(){requestRealLocation('move')},1200);
-}
-function initMap(){map=L.map('map').setView([selected.lat,selected.lon],13);L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);setSelected(selected);map.on('click',function(event){const p={lat:event.latlng.lat,lon:event.latlng.lng};if(mode==='route'){routePoints.push(p);drawRoute();return}if(mode==='polygon'){polygonPoints.push(p);drawPolygonDraft();return}setSelected(p)})}
-function applyCoords(){const lat=Number($('lat').value),lon=Number($('lon').value);if(!Number.isFinite(lat)||!Number.isFinite(lon)||lat<-90||lat>90||lon<-180||lon>180){toast('緯度・経度が不正です');return}setSelected({lat:lat,lon:lon});map.setView([lat,lon],16)}
-function setMode(next){mode=next;toast(next==='polygon'?'地図をタップして多角形の頂点を追加':next==='route'?'地図をタップしてルート地点を追加':'地図をタップして位置を指定')}
-function addRouteMode(){routePoints=[];drawRoute();setMode('route')}
-function clearRoute(){routePoints=[];if(routeLine)map.removeLayer(routeLine);routeLine=null;routeMarkers.forEach(function(item){map.removeLayer(item)});routeMarkers=[];$('routeInfo').textContent='ルート地点: 0';toast('ルートを消去しました')}
-function drawRoute(){if(routeLine)map.removeLayer(routeLine);routeMarkers.forEach(function(item){map.removeLayer(item)});routeMarkers=[];if(routePoints.length){routeLine=L.polyline(routePoints.map(function(p){return[p.lat,p.lon]}),{color:'#e98b37',weight:4}).addTo(map);routePoints.forEach(function(p,i){routeMarkers.push(L.circleMarker([p.lat,p.lon],{radius:5,color:'#fff',weight:2,fillColor:'#e98b37',fillOpacity:1}).bindTooltip(String(i+1)).addTo(map))});map.fitBounds(routeLine.getBounds(),{padding:[30,30]})}$('routeInfo').textContent='ルート地点: '+routePoints.length}
-function makeCircle(){const radius=Number($('radius').value);if(!Number.isFinite(radius)||radius<10||radius>100000){toast('半径は10〜100000mで設定してください');return}if(circle)map.removeLayer(circle);if(polygon){map.removeLayer(polygon);polygon=null}circle=L.circle([selected.lat,selected.lon],{radius:radius,color:'#4da3ff',fillColor:'#4da3ff',fillOpacity:.13,weight:2}).addTo(map);map.fitBounds(circle.getBounds());mode='point';toast('半径 '+radius+'m の円を作成しました')}
-function drawPolygonDraft(){if(polygon)map.removeLayer(polygon);if(polygonPoints.length>=2)polygon=L.polygon(polygonPoints.map(function(p){return[p.lat,p.lon]}),{color:'#36c98b',fillOpacity:.12,dashArray:'5 5'}).addTo(map);toast('多角形の頂点: '+polygonPoints.length)}
-function finishPolygon(){if(polygonPoints.length<3){toast('多角形には3点以上必要です');return}if(polygon)map.removeLayer(polygon);polygon=L.polygon(polygonPoints.map(function(p){return[p.lat,p.lon]}),{color:'#36c98b',fillColor:'#36c98b',fillOpacity:.13}).addTo(map);map.fitBounds(polygon.getBounds());mode='point';toast('多角形を確定しました')}
-function fromLocal(center,east,north){return{lat:center.lat+north/111320,lon:center.lon+east/(111320*Math.max(.01,Math.cos(center.lat*Math.PI/180)))}}
-function circleRoute(pattern){const radius=Number($('radius').value),out=[],center=selected;if(pattern==='orbit'||pattern==='edge'){for(let i=0;i<=120;i++){const t=2*Math.PI*i/120;out.push(fromLocal(center,radius*Math.cos(t),radius*Math.sin(t)))}}else if(pattern==='spiral'){for(let i=0;i<=360;i++){const t=8*Math.PI*i/360,r=radius*i/360;out.push(fromLocal(center,r*Math.cos(t),r*Math.sin(t)))}}else if(pattern==='random'){for(let i=0;i<65;i++){const t=Math.random()*2*Math.PI,r=radius*Math.sqrt(Math.random());out.push(fromLocal(center,r*Math.cos(t),r*Math.sin(t)))}}else{const step=Math.max(20,radius/12);let row=0;for(let n=-radius;n<=radius;n+=step){const w=Math.sqrt(Math.max(0,radius*radius-n*n)),a=fromLocal(center,-w,n),b=fromLocal(center,w,n);out.push.apply(out,row%2?[b,a]:[a,b]);row++}}return out}
-function pointInPolygon(point,poly){let inside=false;for(let i=0,j=poly.length-1;i<poly.length;j=i++){const a=poly[i],b=poly[j];if(((a.lat>point.lat)!==(b.lat>point.lat))&&(point.lon<(b.lon-a.lon)*(point.lat-a.lat)/(b.lat-a.lat)+a.lon))inside=!inside}return inside}
-function polygonRoute(pattern){if(pattern==='edge')return polygonPoints.concat([polygonPoints[0]]);const minLat=Math.min.apply(null,polygonPoints.map(function(p){return p.lat})),maxLat=Math.max.apply(null,polygonPoints.map(function(p){return p.lat})),minLon=Math.min.apply(null,polygonPoints.map(function(p){return p.lon})),maxLon=Math.max.apply(null,polygonPoints.map(function(p){return p.lon}));if(pattern==='random'){const out=[];for(let i=0;i<180&&out.length<60;i++){const p={lat:minLat+Math.random()*(maxLat-minLat),lon:minLon+Math.random()*(maxLon-minLon)};if(pointInPolygon(p,polygonPoints))out.push(p)}return out}if(pattern==='spiral'){const c={lat:polygonPoints.reduce(function(s,p){return s+p.lat},0)/polygonPoints.length,lon:polygonPoints.reduce(function(s,p){return s+p.lon},0)/polygonPoints.length},out=[];for(let i=0;i<=360;i++){const t=8*Math.PI*i/360,r=i/360,p={lat:c.lat+(polygonPoints[0].lat-c.lat)*r*Math.sin(t),lon:c.lon+(polygonPoints[0].lon-c.lon)*r*Math.cos(t)};if(pointInPolygon(p,polygonPoints))out.push(p)}return out}return polygonPoints.concat([polygonPoints[0]])}
-function buildAreaRoute(){if(circle)return circleRoute($('pattern').value);if(polygonPoints.length>=3)return polygonRoute($('pattern').value);return[]}
-function startArea(){let path=buildAreaRoute();if(path.length<2&&routePoints.length>=2)path=routePoints;if(path.length<2){toast('円・多角形または2地点以上のルートを作成してください');return}startSimulation(path)}
-function startPoint(){startSimulation([selected])}
-function startSimulation(path){if(!window.AndroidBridge){toast('Androidアプリ内で実行してください');return}const speed=Math.max(0,Math.min(80,Number($('speed').value)||0)),accuracy=Math.max(1,Math.min(1000,Number($('accuracy').value)||5)),altitude=Math.max(-1000,Math.min(10000,Number($('altitude').value)||0));const result=AndroidBridge.startMockRoute(JSON.stringify(path.slice(0,2500)),speed,$('repeat').checked,accuracy,altitude);toast(result);if(result.indexOf('開始')>=0)setStatus('開始処理中','#f2b85b')}
-function stopMock(){if(window.AndroidBridge){toast(AndroidBridge.stopMock());setStatus('停止処理中','#f2b85b')}else toast('Androidアプリ内で使用してください')}
-function openDev(){if(window.AndroidBridge)toast(AndroidBridge.openDeveloperSettings());else toast('Androidアプリ内で使用してください')}
-async function searchPlace(){const query=$('search').value.trim();if(!query)return;try{toast('場所を検索しています…');const response=await fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q='+encodeURIComponent(query),{headers:{'Accept-Language':'ja'}});if(!response.ok)throw new Error('検索サービスに接続できません');const data=await response.json();if(!data.length){toast('場所が見つかりません');return}const point={lat:Number(data[0].lat),lon:Number(data[0].lon)};setSelected(point);map.setView([point.lat,point.lon],16);toast(data[0].display_name||'検索しました')}catch(error){toast('検索エラー: '+error.message)}}
-function persist(){localStorage.setItem('gp_favorites',JSON.stringify(favorites));localStorage.setItem('gp_saved',JSON.stringify(saved))}
-function saveFavorite(){const name=prompt('地点名','お気に入り '+(favorites.length+1));if(!name)return;favorites.unshift({name:name,lat:selected.lat,lon:selected.lon});favorites=favorites.slice(0,100);persist();renderSaved()}
-function saveArea(){let item;if(circle)item={type:'circle',center:selected,radius:Number($('radius').value)};else if(polygonPoints.length>=3)item={type:'polygon',points:polygonPoints};else{toast('先に円か多角形を作成してください');return}item.name=prompt('エリア名','エリア '+(saved.length+1));if(!item.name)return;saved.unshift(item);persist();renderSaved()}
-function saveRoute(){if(routePoints.length<2){toast('先に2地点以上のルートを作成してください');return}const name=prompt('ルート名','ルート '+(saved.length+1));if(!name)return;saved.unshift({type:'route',name:name,points:routePoints});persist();renderSaved()}
-function renderSaved(){$('favorites').innerHTML='';favorites.forEach(function(item){const row=document.createElement('div'),span=document.createElement('span'),button=document.createElement('button');row.className='item';span.textContent=item.name;button.className='small';button.textContent='表示';button.onclick=function(){setSelected(item);map.setView([item.lat,item.lon],16)};row.append(span,button);$('favorites').append(row)});if(!favorites.length)$('favorites').textContent='保存地点なし';$('savedAreas').innerHTML='';saved.forEach(function(item,index){const row=document.createElement('div'),span=document.createElement('span'),button=document.createElement('button');row.className='item';span.textContent=item.name;button.className='small';button.textContent='読込';button.onclick=function(){loadSaved(index)};row.append(span,button);$('savedAreas').append(row)});if(!saved.length)$('savedAreas').textContent='保存データなし'}
-function loadSaved(index){const item=saved[index];if(item.type==='circle'){selected=item.center;$('radius').value=item.radius;if(circle)map.removeLayer(circle);circle=L.circle([selected.lat,selected.lon],{radius:item.radius,color:'#4da3ff',fillOpacity:.13}).addTo(map);map.fitBounds(circle.getBounds());setSelected(selected)}else if(item.type==='polygon'){polygonPoints=item.points.slice();finishPolygon()}else if(item.type==='route'){routePoints=item.points.slice();drawRoute()}toast('読み込みました')}
-function exportData(){const blob=new Blob([JSON.stringify({format:'GeoPilot',favorites:favorites,saved:saved},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),anchor=document.createElement('a');anchor.href=url;anchor.download='geopilot-data.json';anchor.click();URL.revokeObjectURL(url)}
-function importData(event){const file=event.target.files&&event.target.files[0];if(!file)return;const reader=new FileReader();reader.onload=function(){try{const data=JSON.parse(String(reader.result));if(data.format!=='GeoPilot')throw new Error('形式が違います');favorites=Array.isArray(data.favorites)?data.favorites:[];saved=Array.isArray(data.saved)?data.saved:[];persist();renderSaved();toast('読み込みました')}catch(error){toast('読み込みエラー: '+error.message)}};reader.readAsText(file);event.target.value=''}
-$('search').addEventListener('keydown',function(event){if(event.key==='Enter')searchPlace()});
-initMap();renderSaved();syncCoords();
+'use strict';
+const $=id=>document.getElementById(id);
+let map, route=[], routeLine=null, routeMarkers=[], realMarker=null, mode='free', drawing=false, paused=false, running=false;
+const MAX_POINTS=2500, STORAGE_KEY='geopilot.routes.v12';
+let savedRoutes=loadSaved();
+function validPoint(p){return p&&Number.isFinite(p.lat)&&Number.isFinite(p.lon)&&p.lat>=-90&&p.lat<=90&&p.lon>=-180&&p.lon<=180}
+function toast(msg){$('mapHint').textContent=msg}
+function setStatus(msg,color){$('status').textContent='● '+msg;$('status').style.color=color||'#64748b'}
+function loadSaved(){try{const v=JSON.parse(localStorage.getItem(STORAGE_KEY)||'[]');return Array.isArray(v)?v.filter(r=>r&&typeof r.name==='string'&&Array.isArray(r.points)&&r.points.length>=2&&r.points.length<=MAX_POINTS&&r.points.every(validPoint)).slice(0,20):[]}catch(_){return []}}
+function updateSpeed(){$('speedValue').textContent=Number($('speed').value).toFixed(1)+' m/s'}
+function setMode(next){mode=next;$('freeBtn').classList.toggle('selected',next==='free');$('pointBtn').classList.toggle('selected',next==='point');map.dragging.enable();toast(next==='free'?'地図上を指でなぞってください':'地図をタップして地点を追加')}
+function drawRoute(){if(routeLine)map.removeLayer(routeLine);routeMarkers.forEach(m=>map.removeLayer(m));routeMarkers=[];if(route.length){routeLine=L.polyline(route.map(p=>[p.lat,p.lon]),{color:'#e17b25',weight:5,lineCap:'round',lineJoin:'round'}).addTo(map);if(mode==='point'&&route.length<=100)route.forEach((p,i)=>routeMarkers.push(L.circleMarker([p.lat,p.lon],{radius:5,color:'#fff',weight:2,fillColor:'#e17b25',fillOpacity:1}).bindTooltip(String(i+1)).addTo(map)))}$('routeInfo').textContent='地点 '+route.length+' / '+MAX_POINTS}
+function addPoint(p){if(!validPoint(p)||route.length>=MAX_POINTS)return;const prev=route[route.length-1];if(prev&&map.distance([prev.lat,prev.lon],[p.lat,p.lon])<2)return;route.push({lat:p.lat,lon:p.lon});drawRoute()}
+function undoRoute(){route.pop();drawRoute();toast('最後の地点を戻しました')}
+function clearRoute(){if(running){toast('移動を停止してから消去してください');return}route=[];drawRoute();toast('経路を消去しました')}
+function reverseRoute(){if(running){toast('移動中は逆方向にできません');return}route.reverse();drawRoute();toast('経路を逆方向にしました')}
+function saveRoute(){if(route.length<2){toast('2地点以上の経路を作成してください');return}const name=prompt('経路名','経路 '+(savedRoutes.length+1));if(!name||!name.trim())return;savedRoutes.unshift({name:name.trim().slice(0,40),points:route.map(p=>({lat:p.lat,lon:p.lon}))});savedRoutes=savedRoutes.slice(0,20);try{localStorage.setItem(STORAGE_KEY,JSON.stringify(savedRoutes));renderSaved();toast('経路を保存しました')}catch(e){toast('保存できません。端末の空き容量を確認してください')}}
+function renderSaved(){$('savedList').innerHTML='';savedRoutes.forEach((r,i)=>{const row=document.createElement('div'),load=document.createElement('button'),del=document.createElement('button');row.className='savedRow';load.textContent='読込：'+r.name;load.onclick=()=>{if(running){toast('移動を停止してから読み込んでください');return}route=r.points.map(p=>({lat:p.lat,lon:p.lon}));drawRoute();map.fitBounds(routeLine.getBounds(),{padding:[25,25]});toast('経路を読み込みました')};del.textContent='削除';del.className='danger';del.onclick=()=>{savedRoutes.splice(i,1);localStorage.setItem(STORAGE_KEY,JSON.stringify(savedRoutes));renderSaved()};row.append(load,del);$('savedList').append(row)})}
+function routeLengthMeters(points){let total=0;for(let i=1;i<points.length;i++)total+=map.distance([points[i-1].lat,points[i-1].lon],[points[i].lat,points[i].lon]);return total}
+function startRoute(){if(!window.AndroidBridge){toast('GeoPilot Androidアプリ内で使用してください');return}if(route.length<2){toast('経路を2地点以上作成してください');return}if(route.length>MAX_POINTS||!route.every(validPoint)){toast('経路データが不正です');return}const length=routeLengthMeters(route);if(!Number.isFinite(length)||length<2){toast('経路が短すぎます');return}const speed=Number($('speed').value);if(!Number.isFinite(speed)||speed<=0||speed>30){toast('速度を確認してください');return}const result=AndroidBridge.startMockRoute(JSON.stringify(route),speed,false,5,0);toast(result);if(result.indexOf('開始')>=0){running=true;paused=false;syncButtons();setStatus('開始処理中','#b7791f')}}
+function pauseRoute(){if(!window.AndroidBridge||!running)return;const result=paused?AndroidBridge.resumeMock():AndroidBridge.pauseMock();toast(result);paused=!paused;syncButtons();setStatus(paused?'一時停止中':'移動中',paused?'#b7791f':'#16865d')}
+function stopRoute(){if(window.AndroidBridge){const result=AndroidBridge.stopMock();toast(result)}running=false;paused=false;syncButtons();setStatus('停止中')}
+function syncButtons(){$('pauseBtn').disabled=!running;$('pauseBtn').textContent=paused?'▶ 再開':'Ⅱ 一時停止';$('startBtn').disabled=running}
+function resetLocation(){if(!window.AndroidBridge)return;stopRoute();const result=AndroidBridge.stopMock();toast(result+' 実位置を再取得します');setStatus('リセット中','#b7791f');setTimeout(showRealLocation,700)}
+function showRealLocation(){if(!window.AndroidBridge){toast('Androidアプリ内で使用してください');return}const result=AndroidBridge.requestRealLocation('display');toast(result)}
+function openDevSettings(){if(window.AndroidBridge)toast(AndroidBridge.openDeveloperSettings())}
+window.onRealLocationResult=function(r){if(!r||!r.ok){$('locationInfo').textContent=r&&r.message?r.message:'現在地を取得できません';return}const p={lat:r.lat,lon:r.lon};if(!validPoint(p))return;if(realMarker)realMarker.setLatLng([p.lat,p.lon]);else realMarker=L.circleMarker([p.lat,p.lon],{radius:8,color:'#fff',weight:3,fillColor:'#16865d',fillOpacity:1}).addTo(map).bindTooltip('実際の現在地');$('locationInfo').textContent='実位置：'+p.lat.toFixed(6)+', '+p.lon.toFixed(6)+'（精度 '+Math.round(r.accuracy)+'m）';if(!running)map.setView([p.lat,p.lon],16);setStatus('実位置を取得','#16865d')}
+function initMap(){map=L.map('map',{zoomControl:true}).setView([35.681236,139.767125],14);L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);map.on('click',e=>{if(mode==='point'&&!drawing)addPoint({lat:e.latlng.lat,lon:e.latlng.lng})});
+const el=map.getContainer();el.addEventListener('pointerdown',e=>{if(mode!=='free'||e.button!==0||running)return;drawing=true;map.dragging.disable();try{el.setPointerCapture(e.pointerId)}catch(_){};addPoint(map.mouseEventToLatLng(e))});
+el.addEventListener('pointermove',e=>{if(!drawing)return;const p=map.mouseEventToLatLng(e);const last=route[route.length-1];if(!last||map.distance([last.lat,last.lon],[p.lat,p.lon])>=4)addPoint(p)});
+const finish=()=>{if(!drawing)return;drawing=false;map.dragging.enable();toast(route.length>=2?'経路を作成しました':'もう少し長く線を描いてください')};el.addEventListener('pointerup',finish);el.addEventListener('pointercancel',finish);el.addEventListener('lostpointercapture',finish)}
+window.addEventListener('beforeunload',()=>{if(drawing)map&&map.dragging.enable()});
+initMap();renderSaved();updateSpeed();syncButtons();
 </script>
-</body>
-</html>
+</body></html>
