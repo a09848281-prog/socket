@@ -15,7 +15,7 @@ const gas = read("gas/Code.gs");
 const gradle = read("android/app/build.gradle.kts");
 const pagesWorkflow = read(".github/workflows/pages.yml");
 const androidWorkflow = read(".github/workflows/android.yml");
-const releaseNotes = read("docs/RELEASE_NOTES_v1.7.1.md");
+const releaseNotes = read("docs/RELEASE_NOTES_v1.7.2.md");
 
 const htmlIds = [...html.matchAll(/\bid="([^"]+)"/g)].map((match) => match[1]);
 assert.equal(new Set(htmlIds).size, htmlIds.length, "HTML contains duplicate IDs");
@@ -81,9 +81,9 @@ assert.ok(protocol.includes("shouldApplyNotificationRemoved"), "Removal revision
 const versionName = gradle.match(/versionName = "([^"]+)"/)?.[1];
 const appVersion = pagesWorkflow.match(/appVersion: "([^"]+)"/)?.[1];
 assert.equal(versionName, appVersion, "Android and PWA runtime versions must match");
-assert.equal(versionName, "1.7.1", "This branch must be the v1.7.1 release");
-assert.ok(gradle.includes("versionCode = 8"), "Android versionCode must be 8");
-assert.ok(sw.includes("notification-bridge-shell-v10"), "Service Worker shell cache must be invalidated for v1.7.1");
+assert.equal(versionName, "1.7.2", "This branch must be the v1.7.2 release");
+assert.ok(gradle.includes("versionCode = 9"), "Android versionCode must be 8");
+assert.ok(sw.includes("notification-bridge-shell-v11"), "Service Worker shell cache must be invalidated for v1.7.1");
 
 assert.ok(exists("tests/protocol.test.mjs"), "Protocol unit tests are missing");
 assert.ok(exists("tests/realtime.test.mjs"), "Ably realtime regression tests are missing");
@@ -106,6 +106,11 @@ assert.ok(!app.includes("async function enableWebPush()"), "Web Push click path 
 assert.ok(app.includes("if (failureMessage) query(\"#pushStatus\").textContent = failureMessage;"), "Push registration errors must survive status refresh");
 assert.ok(exists("pwa/push-permission.mjs"), "Synchronous Web Push permission helper is missing");
 assert.ok(app.includes("activeNamespace"), "Push activation must use an in-memory namespace");
+assert.ok(realtime.includes("auth_callback_failed"), "PWA must preserve the originating auth callback failure");
+assert.ok(realtime.includes("GAS_NETWORK_ERROR"), "PWA must classify browser-to-GAS network failures");
+assert.ok(realtime.includes("GAS_TOKEN_RESPONSE_INVALID"), "PWA must validate token response shape before passing it to Ably");
+assert.ok(gas.includes('throw new BridgeError_("ably_http_" + status)'), "GAS must preserve safe Ably token HTTP diagnostics");
+assert.ok(gas.includes('throw new BridgeError_("ably_transport_error")'), "GAS must classify Ably token transport failures");
 assert.ok(realtime.includes("options.plugins = { Push: window.AblyPushPlugin }"),
   "Ably Push plugin is not installed on the Realtime client");
 assert.ok(realtime.includes("pushServiceWorkerUrl"), "Ably service worker URL is missing");
