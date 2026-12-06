@@ -13,6 +13,7 @@ import {
 let key = null;
 let credential = null;
 let bridge = null;
+let activeNamespace = null;
 let pairingTimer = null;
 let securityMode = null;
 let sessionGeneration = 0;
@@ -37,17 +38,32 @@ async function gasRequest(payload) {
   if (!endpoint || endpoint.includes("REPLACE_ME")) {
     throw new Error("GAS_API_URLが設定されていません。GitHub ActionsのVariablesを確認してください");
   }
-  const response = await fetch(endpoint, {
-    method: "POST",
-    redirect: "follow",
-    credentials: "omit",
-    headers: { "Content-Type": "text/plain;charset=utf-8" },
-    body: JSON.stringify(payload)
-  });
-  if (!response.ok) throw new Error("GAS HTTP " + response.status);
-  const result = await response.json();
-  if (!result.ok) throw new Error(result.code || "gas_request_failed");
-  return result;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 20000);
+  try {
+    const response = await fetch(endpoint, {
+      method: "POST",
+      redirect: "follow",
+      credentials: "omit",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify(payload),
+      signal: controller.signal
+    });
+    if (!response.ok) throw new Error("GAS_HTTP_" + response.status);
+    let result;
+    try {
+      result = await response.json();
+    } catch {
+      throw new Error("GAS_RESPONSE_NOT_JSON");
+    }
+    if (!result.ok) throw new Error(result.code || "gas_request_failed");
+    return result;
+  } catch (error) {
+    if (error?.name === "AbortError") throw new Error("GAS_TIMEOUT_20S");
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 function newSalt() {
@@ -121,6 +137,9 @@ async function render(sessionKey = key, generation = sessionGeneration) {
           return;
         }
         const commandId = randomId();
+        // Register before publishing: Android can process and return reply.result
+        // immediately after Ably accepts the command.
+        pendingReplyIds.add(commandId);
         send.disabled = true;
         try {
           await targetBridge.reply({
@@ -129,10 +148,10 @@ async function render(sessionKey = key, generation = sessionGeneration) {
             replyText: text,
             expiresAt: Date.now() + 10 * 60 * 1000
           });
-          pendingReplyIds.add(commandId);
           replyInput.value = "";
           pairingState.textContent = "返信要求を送信しました。Android側の結果を待っています";
         } catch (error) {
+          pendingReplyIds.delete(commandId);
           pairingState.textContent = "返信送信失敗: " + error.message;
         } finally {
           send.disabled = false;
@@ -304,17 +323,32 @@ async function connect(namespace, deviceId) {
     },
     onState: (value) => {
       if (generation === sessionGeneration && key === sessionKey) {
-        state.textContent = "接続: " + value;
+        if (value && typeof value === "object") {
+          const reason = value.reason ? " — " + value.reason : "";
+          state.textContent = "Ably: " + value.current + reason;
+          if (String(value.current).toLowerCase() === "connected") {
+            render(sessionKey, generation).catch((error) => {
+              state.textContent = "通知一覧の更新に失敗しました: " + error.message;
+            });
+          }
+        } else {
+          state.textContent = "Ably: " + value;
+        }
       }
     }
   });
   bridge = nextBridge;
   const attempt = (async () => {
     try {
-      await nextBridge.connect(namespace);
+      const connected = await nextBridge.connect(namespace);
       if (generation !== sessionGeneration || key !== sessionKey) {
         nextBridge.close();
         if (bridge === nextBridge) bridge = null;
+        return false;
+      }
+      if (connected !== true) {
+        // A local wait timeout is diagnostic only; keep the Ably instance alive
+        // so SDK auto-reconnect can recover and onState can refresh the UI.
         return false;
       }
       await render(sessionKey, generation);
@@ -358,6 +392,87 @@ async function reconnectBridge() {
   }
 }
 
+async function updatePushSettingsUI() {
+  const status = query("#pushStatus");
+  if (!status) return;
+  const enabled = (await get("meta", "pushEnabled")) === true;
+  const permission = "Notification" in window ? Notification.permission : "unsupported";
+  const supported = Boolean(
+    "serviceWorker" in navigator &&
+    "PushManager" in window &&
+    "Notification" in window &&
+    window.AblyPushPlugin
+  );
+  const isAppleMobile = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const standalone = window.matchMedia?.("(display-mode: standalone)").matches ||
+    navigator.standalone === true;
+
+  let browserSubscription = null;
+  try {
+    const registration = await navigator.serviceWorker.getRegistration();
+    browserSubscription = await registration?.pushManager?.getSubscription() || null;
+  } catch {
+    browserSubscription = null;
+  }
+  const hasBrowserSubscription = Boolean(browserSubscription);
+  const pushReady = enabled && permission === "granted" && hasBrowserSubscription;
+
+  if (!supported) {
+    status.textContent = "このブラウザーではWeb Pushを利用できません。";
+  } else if (isAppleMobile && !standalone) {
+    status.textContent = "iPadではホーム画面に追加したWebアプリから開いてください。Safariのタブでは許可できません。";
+  } else if (permission === "denied") {
+    status.textContent = "通知がブラウザー設定で拒否されています。iPadの設定アプリでこのWebアプリの通知を許可してください。";
+  } else if (pushReady) {
+    status.textContent = "Web Push 有効。ブラウザー登録を確認しました。";
+  } else if (enabled && permission === "granted" && !hasBrowserSubscription) {
+    status.textContent = "Web Pushの保存状態とブラウザー登録が一致しません。もう一度有効化してください。";
+  } else if (permission === "granted") {
+    status.textContent = "通知は許可済みですが、AblyのPush購読状態を再登録してください。";
+  } else {
+    status.textContent = "未許可。ボタンを押すと通知許可を求めます。";
+  }
+
+  const enable = query("#enablePushButton");
+  const disable = query("#disablePushButton");
+  if (enable) enable.disabled = !supported || (isAppleMobile && !standalone) ||
+    permission === "denied" || pushReady;
+  if (disable) disable.disabled = !enabled && !hasBrowserSubscription;
+}
+async function enableWebPush() {
+  const namespace = activeNamespace;
+  if (!namespace) throw new Error("先にAndroidとペアリングしてください");
+  if (!("Notification" in window) || !("serviceWorker" in navigator) || !("PushManager" in window)) {
+    throw new Error("このブラウザーはWeb Pushに対応していません");
+  }
+  const isAppleMobile = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const standalone = window.matchMedia?.("(display-mode: standalone)").matches ||
+    navigator.standalone === true;
+  if (isAppleMobile && !standalone) {
+    throw new Error("iPadの共有メニューから「ホーム画面に追加」し、そのアイコンから開いてください");
+  }
+  if (!window.AblyPushPlugin) throw new Error("Ably Push SDKを読み込めません。ページを再読み込みしてください");
+  const target = bridge;
+  if (!target) throw new Error("Ably接続がありません。先に再接続ボタンを押してください");
+  // Do not await IndexedDB, GAS, or reconnect before activation: iPadOS
+  // requires Notification permission to be requested directly from this tap.
+  const activation = target.activatePush();
+  await activation;
+  await put("meta", "pushEnabled", true);
+  await updatePushSettingsUI();
+}
+
+async function disableWebPush() {
+  if (!bridge) await reconnectBridge();
+  const target = bridge;
+  if (!target) throw new Error("Ably接続がありません。接続してから停止してください");
+  await target.deactivatePush();
+  await put("meta", "pushEnabled", false);
+  await updatePushSettingsUI();
+}
+
 async function checkPairing(deviceId, pairingId) {
   const generation = sessionGeneration;
   const activeCredential = credential;
@@ -374,6 +489,7 @@ async function checkPairing(deviceId, pairingId) {
   if (result.status === "approved" && result.namespace) {
     stopPairingPolling();
     await put("meta", "namespace", result.namespace);
+    activeNamespace = result.namespace;
     if (generation !== sessionGeneration || key !== activeKey) return "inactive";
     await put("meta", "pairingId", pairingId);
     if (generation !== sessionGeneration || key !== activeKey) return "inactive";
@@ -470,6 +586,7 @@ async function openApplication() {
     if (generation !== sessionGeneration || key !== activeKey) return;
 
     const namespace = await get("meta", "namespace");
+    activeNamespace = namespace || null;
     const pairingId = await get("meta", "pairingId");
     if (generation !== sessionGeneration || key !== activeKey) return;
 
@@ -514,8 +631,14 @@ async function openApplication() {
 
     if (generation !== sessionGeneration || key !== activeKey) return;
     if ("serviceWorker" in navigator) {
-      navigator.serviceWorker.register("./sw.js").catch(() => {});
+      try {
+        await navigator.serviceWorker.register("./sw.js");
+      } catch (error) {
+        const pushStatus = query("#pushStatus");
+        if (pushStatus) pushStatus.textContent = "Service Worker登録失敗: " + error.message;
+      }
     }
+    await updatePushSettingsUI();
   } catch (error) {
     if (generation === sessionGeneration && key === activeKey) {
       state.textContent = "画面の初期化に失敗しました: " + error.message;
@@ -727,6 +850,18 @@ async function requestPairing(pairingIdValue = null, codeValue = null) {
     }
     if (generation !== sessionGeneration || key !== activeKey) return false;
 
+    // Remove the old namespace's push subscription before Android approves a
+    // replacement pairing and the GAS token scope changes to the new namespace.
+    const oldNamespace = await get("meta", "namespace");
+    const oldPushEnabled = (await get("meta", "pushEnabled")) === true;
+    if (oldNamespace && oldPushEnabled) {
+      if (!bridge) await connect(oldNamespace, deviceId);
+      if (!bridge) throw new Error("旧端末のWeb Pushを解除できません。先に再接続してください");
+      await bridge.deactivatePush();
+      await put("meta", "pushEnabled", false);
+      if (generation !== sessionGeneration || key !== activeKey) return false;
+    }
+
     // Persist before the request so a page suspension during network activity
     // can resume status polling after the next unlock.
     await put("meta", "pairingId", pairingId);
@@ -868,6 +1003,7 @@ async function resetLocalData() {
     await stopQrScanner();
     bridge?.close();
     bridge = null;
+    activeNamespace = null;
     key = null;
     credential = null;
     await clearAll();
@@ -887,6 +1023,7 @@ async function lockApplication() {
   stopPairingPolling();
   bridge?.close();
   bridge = null;
+  activeNamespace = null;
   key = null;
   credential = null;
   query("#password").value = "";
@@ -911,6 +1048,30 @@ query("#unlockButton").addEventListener("click", unlockApplication);
 query("#resetButton").addEventListener("click", resetLocalData);
 query("#lockButton").addEventListener("click", lockApplication);
 query("#reconnectButton")?.addEventListener("click", reconnectBridge);
+query("#enablePushButton")?.addEventListener("click", async () => {
+  const button = query("#enablePushButton");
+  button.disabled = true;
+  try {
+    query("#pushStatus").textContent = "Web Pushを登録しています";
+    await enableWebPush();
+  } catch (error) {
+    query("#pushStatus").textContent = "Web Push登録失敗: " + error.message;
+  } finally {
+    await updatePushSettingsUI();
+  }
+});
+query("#disablePushButton")?.addEventListener("click", async () => {
+  const button = query("#disablePushButton");
+  button.disabled = true;
+  try {
+    query("#pushStatus").textContent = "Web Pushを解除しています";
+    await disableWebPush();
+  } catch (error) {
+    query("#pushStatus").textContent = "Web Push解除失敗: " + error.message;
+  } finally {
+    await updatePushSettingsUI();
+  }
+});
 query("#savePasswordButton").addEventListener("click", saveNewPassword);
 query("#disablePasswordButton").addEventListener("click", disablePassword);
 query("#pairButton").addEventListener("click", requestPairing);
@@ -959,6 +1120,13 @@ document.addEventListener("visibilitychange", () => {
   // leaves the foreground. The next visit requires the password again.
   if (document.visibilityState === "hidden" && securityMode === "password" && key) {
     lockApplication();
+  } else if (document.visibilityState === "visible" && key) {
+    // The user may have changed notification permission in iPad Settings
+    // while this Home Screen web app was suspended.
+    updatePushSettingsUI().catch((error) => {
+      const pushStatus = query("#pushStatus");
+      if (pushStatus) pushStatus.textContent = "通知設定の確認に失敗しました: " + error.message;
+    });
   }
 });
 

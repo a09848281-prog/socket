@@ -1,6 +1,6 @@
 # Android Notification Bridge
 
-Android に届いた通知を、ペアリングした PWA へリアルタイム転送する個人利用向けプロジェクトです。現在のコードバージョンは v1.5.1（Android versionCode 5）です。PWA からは、元の Android 通知に返信用 RemoteInput アクションが存在する場合に限り、Android のネイティブ返信処理を呼び出します。
+Android に届いた通知を、ペアリングした PWA へリアルタイム転送する個人利用向けプロジェクトです。現在のコードバージョンは v1.7.0（Android versionCode 7）です。PWA からは、元の Android 通知に返信用 RemoteInput アクションが存在する場合に限り、Android のネイティブ返信処理を呼び出します。
 
 ## 現在の実装
 
@@ -35,6 +35,19 @@ Android に届いた通知を、ペアリングした PWA へリアルタイム�
 
 - Ably API key は GAS の Script Properties だけに置きます。APK、PWA、GitHub へ入れません。
 - GAS URL は GitHub Actions の Repository Variable と Android のローカルビルド設定に入れます。画面で利用者が入力する方式ではありません。
-- PWA は起動中に Ably のリアルタイム接続を維持する方式です。iPad の Safari / PWA がバックグラウンドで停止・休止した場合、即時受信は保証されません。FCM や APNs によるプッシュ通知は実装していません。
+- PWA は起動中に Ably のリアルタイム接続を維持する方式です。iPad の Safari / PWA がバックグラウンドで停止・休止した場合、即時受信は保証されません。FCM / APNsは使わず、バックグラウンド通知はAbly Web Pushを使用します。iPadOSのWeb Push条件とOS制限による遅延・不達はあり得ます。
 - Web から返信できるのは Android 通知に RemoteInput アクションが含まれる場合だけです。
 - 通知本文・送信者情報は個人情報になり得ます。接続先端末、GitHub 公開範囲、Google アカウント共有範囲を確認してください。
+
+
+## v1.7.0 通信信頼性の改善
+
+- Android：ユーザーが開始・停止できる常駐フォアグラウンドサービス。接続状態と失敗理由を表示し、テスト通知を送信できます。
+- PWA：Ably Web Push の有効化・停止を設定に追加。iPadではホーム画面に追加したWebアプリから通知を許可します。
+- PWAの設定とペアリング設定を折りたたみ表示に変更。
+- AndroidのAbly Publishは完了コールバックで成否を確認し、成功時のみ送信済み状態を確定。
+- Androidの通知・ACK・返信チャンネルごとにstateと失敗理由を監視。
+- PWAの再接続時に重複購読を防ぎ、通知更新・削除をWeb Pushへ反映。
+- GASの公開APIにレート制限とPairingシートの整理を追加。
+
+Android 13 / iPad 9の実機、ユーザーのGAS / Sheets / Ably環境での配送試験は別途必要です。CI成功だけで実配送済みとは判定しません。

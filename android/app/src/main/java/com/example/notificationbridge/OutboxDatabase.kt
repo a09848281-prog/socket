@@ -7,7 +7,7 @@ import android.database.sqlite.SQLiteOpenHelper
 
 /** SQLite-backed durable outbox; events remain until a receiver ACK is received. */
 class OutboxDatabase(context: Context) :
-    SQLiteOpenHelper(context, "notification_bridge_outbox.db", null, 2), OutboxStore {
+    SQLiteOpenHelper(context, "notification_bridge_outbox.db", null, 3), OutboxStore {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -20,7 +20,8 @@ class OutboxDatabase(context: Context) :
                 nextAttemptAtEpochMs INTEGER NOT NULL,
                 status TEXT NOT NULL DEFAULT 'pending',
                 failureReason TEXT,
-                awaitingAck INTEGER NOT NULL DEFAULT 0
+                awaitingAck INTEGER NOT NULL DEFAULT 0,
+                pushAttempted INTEGER NOT NULL DEFAULT 0
             )""".trimIndent()
         )
         db.execSQL(
@@ -41,6 +42,9 @@ class OutboxDatabase(context: Context) :
                     processedAtEpochMs INTEGER NOT NULL
                 )""".trimIndent()
             )
+        }
+        if (oldVersion < 3) {
+            db.execSQL("ALTER TABLE outbox ADD COLUMN pushAttempted INTEGER NOT NULL DEFAULT 0")
         }
     }
 
@@ -68,7 +72,7 @@ class OutboxDatabase(context: Context) :
 
         val records = mutableListOf<OutboxRecord>()
         readableDatabase.rawQuery(
-            """SELECT eventId,type,payloadJson,createdAtEpochMs,attempts,nextAttemptAtEpochMs,awaitingAck
+            """SELECT eventId,type,payloadJson,createdAtEpochMs,attempts,nextAttemptAtEpochMs,awaitingAck,pushAttempted
                FROM outbox WHERE status='pending' AND nextAttemptAtEpochMs<=?
                ORDER BY createdAtEpochMs LIMIT 50""".trimIndent(),
             arrayOf(nowEpochMs.toString())
@@ -81,7 +85,8 @@ class OutboxDatabase(context: Context) :
                     createdAtEpochMs = cursor.getLong(3),
                     attempts = cursor.getInt(4),
                     nextAttemptAtEpochMs = cursor.getLong(5),
-                    awaitingAck = cursor.getInt(6) == 1
+                    awaitingAck = cursor.getInt(6) == 1,
+                    pushAttempted = cursor.getInt(7) == 1
                 )
             }
         }
@@ -99,6 +104,7 @@ class OutboxDatabase(context: Context) :
             put("status", "pending")
             putNull("failureReason")
             put("awaitingAck", if (record.awaitingAck) 1 else 0)
+            put("pushAttempted", if (record.pushAttempted) 1 else 0)
         }
         writableDatabase.insertWithOnConflict("outbox", null, values, SQLiteDatabase.CONFLICT_REPLACE)
     }
@@ -110,6 +116,15 @@ class OutboxDatabase(context: Context) :
                 put("nextAttemptAtEpochMs", nextAttemptAtEpochMs)
                 put("awaitingAck", 1)
             },
+            "eventId=? AND status='pending'",
+            arrayOf(eventId)
+        )
+    }
+
+    override fun markPushAttempted(eventId: String) {
+        writableDatabase.update(
+            "outbox",
+            ContentValues().apply { put("pushAttempted", 1) },
             "eventId=? AND status='pending'",
             arrayOf(eventId)
         )
