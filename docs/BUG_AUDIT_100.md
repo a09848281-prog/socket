@@ -150,7 +150,7 @@
 | Android ACK / commands channelの失敗を見落とす | 3チャネルのstate/reasonを購読して診断表示 | 実チャネル障害注入は未実施 |
 | 再接続操作でPWA購読が重複する | namespace単位で接続・購読配線を一度だけ実行 | Node回帰テスト追加 |
 | 通知更新のPushが別々に蓄積する | OS通知tagをAndroid notificationKeyに統一 | Service Worker回帰テスト追加 |
-| Android側で削除した通知がOS通知センターに残る | dismiss制御Pushで同じtagの通知を閉じる | Service Worker回帰テスト追加。iPad実機未確認 |
+| Android側で削除した通知がOS通知センターに残る | dismiss制御Pushで同じtagの通知を一般的な削除済み表示へ置換 | Service Worker回帰テスト追加。iPad実機未確認 |
 | 通知タップで同origin別アプリを開く | Service Worker scope内のwindowのみfocus | Service Worker回帰テスト追加 |
 | GAS公開APIがIDを変えてレート制限を回避できる | グローバル＋端末/要求単位のレート制限とPairing行数上限を追加 | GAS実環境の負荷・同時実行は未検証 |
 | Pairingシートの行数増加による遅延 | 一括読み取り・一括書き込み・30日超の古い履歴整理 | 大量データ負荷試験は未実施 |
