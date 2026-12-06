@@ -116,7 +116,7 @@ class MainActivity : Activity() {
         ): String {
             return try {
                 val route = JSONArray(routeJson)
-                if (route.length() !in 1..2500) return "ルートは1〜2500地点にしてください。"
+                if (route.length() !in 2..2500) return "ルートは2〜2500地点にしてください。"
                 for (i in 0 until route.length()) {
                     val point = route.getJSONObject(i)
                     val lat = point.getDouble("lat")
