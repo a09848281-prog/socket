@@ -33,8 +33,10 @@ class FakeRealtime {
   static instances = [];
   static subscribeCalls = 0;
   static subscribeBehavior = async () => {};
+  static latestOptions = null;
 
-  constructor() {
+  constructor(options) {
+    FakeRealtime.latestOptions = options;
     this.connection = new FakeConnection("connecting");
     this.closed = false;
     this.push = { activate: async () => {}, deactivate: async () => {} };
@@ -55,6 +57,7 @@ function setupWindow() {
   FakeRealtime.instances = [];
   FakeRealtime.subscribeCalls = 0;
   FakeRealtime.subscribeBehavior = async () => {};
+  FakeRealtime.latestOptions = null;
   globalThis.window = {
     Ably: { Realtime: FakeRealtime },
     location: { href: "https://example.test/socket/" }
@@ -167,4 +170,82 @@ test("changing namespace closes the old scoped client and wires only the new cha
   assert.equal(FakeRealtime.instances.length, 2);
   assert.equal(FakeRealtime.subscribeCalls, 4);
   bridge.close();
+});
+
+
+function invokeAuthCallback() {
+  return new Promise((resolve) => {
+    const returned = FakeRealtime.latestOptions.authCallback({}, (error, details) => {
+      resolve({ error, details, returned });
+    });
+  });
+}
+
+test("auth callback returns validated token details and identifies the paired client", async () => {
+  setupWindow();
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => ({
+    ok: true,
+    json: async () => ({
+      ok: true,
+      token: "short-lived-test-token",
+      expires: Date.now() + 60_000,
+      capability: "{\"bridge.test.notifications\":[\"subscribe\"]}"
+    })
+  });
+
+  try {
+    const bridge = makeBridge();
+    await bridge.connect("bridge.test", 1);
+    const result = await invokeAuthCallback();
+    assert.equal(result.error, null);
+    assert.equal(result.details.token, "short-lived-test-token");
+    assert.equal(result.details.clientId, "test-device");
+    assert.equal(result.returned, undefined);
+    bridge.close();
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("auth callback reports the original GAS credential error instead of only Ably 40170", async () => {
+  setupWindow();
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => ({
+    ok: true,
+    json: async () => ({ ok: false, code: "authentication_failed" })
+  });
+  const states = [];
+
+  try {
+    const bridge = makeBridge((state) => states.push(state));
+    await bridge.connect("bridge.test", 1);
+    const result = await invokeAuthCallback();
+    assert.equal(result.error.message, "GAS_authentication_failed");
+    assert.ok(states.some((state) =>
+      state.current === "auth_callback_failed" &&
+      state.code === "GAS_authentication_failed"
+    ));
+    bridge.close();
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("auth callback classifies browser network failures", async () => {
+  setupWindow();
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => { throw new TypeError("Failed to fetch"); };
+  const states = [];
+
+  try {
+    const bridge = makeBridge((state) => states.push(state));
+    await bridge.connect("bridge.test", 1);
+    const result = await invokeAuthCallback();
+    assert.equal(result.error.message, "GAS_NETWORK_ERROR");
+    assert.ok(states.some((state) => state.code === "GAS_NETWORK_ERROR"));
+    bridge.close();
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
