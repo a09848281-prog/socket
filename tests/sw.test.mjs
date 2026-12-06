@@ -55,18 +55,19 @@ test("Web Push groups updated notifications by stable Android notification key",
   assert.equal(worker.shown[0].options.data.eventId, "event-2");
 });
 
-test("dismiss control push closes an existing OS notification without showing a new one", async () => {
+test("dismiss control push replaces sensitive content with a visible generic notice", async () => {
   const worker = await loadWorker();
-  let closed = 0;
-  worker.existing.push({ tag: "android-key-1", close() { closed += 1; } });
 
   await dispatchPush(worker.listeners.get("push"), {
     notification: { title: "Notification Bridge", body: "" },
     data: { eventId: "remove-1", notificationKey: "android-key-1", action: "dismiss" }
   });
 
-  assert.equal(closed, 1);
-  assert.equal(worker.shown.length, 0);
+  assert.equal(worker.shown.length, 1);
+  assert.equal(worker.shown[0].title, "Notification Bridge");
+  assert.equal(worker.shown[0].options.body, "Android側で通知が削除されました");
+  assert.equal(worker.shown[0].options.tag, "android-key-1");
+  assert.equal(worker.shown[0].options.renotify, false);
 });
 
 test("notification click focuses only a window inside the PWA service-worker scope", async () => {
